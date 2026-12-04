@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Daily Haulage CRM</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#f3f1ec;--panel:#fff;--ink:#1b2430;--mute:#66707d;--line:#dcd8cf;--side:#1b2430;--sideink:#e9e6df;--amb:#f2a900;--ambink:#1b2430;--ok:#2e7d4f;--bad:#b83a2e;--info:#2f6fa8}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#12171d;--panel:#1b222b;--ink:#ecebe6;--mute:#98a2ae;--line:#2d3743;--side:#0c1014;--ok:#5cc189;--bad:#ef7a6d;--info:#6fb0ea}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+#app{display:flex;min-height:100vh}
+aside{width:210px;background:var(--side);color:var(--sideink);padding:18px 12px;flex:none;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
+.brand{font-weight:700;font-size:17px;padding:4px 10px 16px;border-bottom:3px solid var(--amb);margin-bottom:10px}
+.brand small,#who small{display:block;font-weight:400;color:#9aa4b0;font-size:12px}
+aside button{all:unset;cursor:pointer;padding:9px 12px;border-radius:6px}
+aside button:hover{background:rgba(255,255,255,.08)}aside button.on{background:var(--amb);color:var(--ambink);font-weight:600}
+aside .sp{flex:1}#who{padding:8px 12px}
+main{flex:1;min-width:0;padding:22px 26px 40px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 10px}.sub{color:var(--mute);margin:0 0 18px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.btn{cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:7px 13px;border-radius:6px;font:inherit}
+.btn:hover{border-color:var(--mute)}.btn.pri{background:var(--amb);color:var(--ambink);border-color:var(--amb);font-weight:600}.btn.sm{padding:3px 9px;font-size:13px}.btn.del{color:var(--bad)}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 9px;max-width:100%}
+:focus-visible{outline:2px solid var(--info);outline-offset:1px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--amb);padding:12px 14px;border-radius:6px}
+.kpi b{display:block;font-size:26px;line-height:1.1}.kpi span{color:var(--mute);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px 16px}
+.wrap{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%;min-width:760px}th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600;background:var(--bg)}tr:last-child td{border-bottom:0}td small{color:var(--mute);display:block}
+.tag{display:inline-block;padding:1px 9px;border-radius:99px;font-size:12.5px;border:1px solid var(--line);white-space:nowrap}
+.s-won{color:var(--ok);border-color:var(--ok)}.s-lost{color:var(--bad);border-color:var(--bad)}.s-mid{color:var(--info);border-color:var(--info)}
+.late,.err{color:var(--bad)}.late{font-weight:600}
+.row{display:flex;align-items:center;gap:10px;margin:7px 0;font-size:14px}.row .l{width:150px;flex:none}.row .t{flex:1;background:var(--bg);height:12px;border-radius:3px;overflow:hidden}.row .t i{display:block;height:100%;background:var(--amb)}.row .n{width:34px;text-align:right;font-weight:600}
+dialog{border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);padding:20px;width:min(640px,94vw)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.f{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}.f label{display:flex;flex-direction:column;font-size:13px;color:var(--mute);gap:3px}.f .w{grid-column:1/-1}
+.empty{padding:26px;text-align:center;color:var(--mute)}
+#login{min-height:100vh;display:grid;place-items:center;padding:16px}
+#login form{background:var(--panel);border:1px solid var(--line);border-top:5px solid var(--amb);border-radius:8px;padding:26px;width:min(360px,100%);display:flex;flex-direction:column;gap:12px}
+#login label{display:flex;flex-direction:column;font-size:13px;color:var(--mute);gap:3px}
+@media(max-width:760px){#app{display:block}aside{width:auto;height:auto;position:static;flex-direction:row;flex-wrap:wrap;padding:10px}.brand{width:100%;padding-bottom:8px}aside .sp{display:none}main{padding:16px 14px 40px}.f{grid-template-columns:1fr}}
+</style></head><body>
+<div id="login" hidden><form id="lf"><div><h1>Daily Haulage</h1><p class="sub" style="margin:0">Sign in to the CRM</p></div>
+<label>Username or email<input name="u" required autocomplete="username" autofocus></label>
+<label>Password<input name="p" type="password" required autocomplete="current-password"></label>
+<p class="err" id="lerr" style="margin:0"></p><button class="btn pri">Sign in</button></form></div>
+<div id="app" hidden><aside><div class="brand">Daily Haulage<small>Customer acquisition CRM</small></div><div id="nav" style="display:contents"></div><div class="sp"></div>
+<div id="who"></div><button id="cpw">Change password</button><button id="out">Sign out</button></aside><main id="m"></main></div>
+<dialog id="dlg"><form id="frm"></form></dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script>
+const C=window.CRM_CONFIG||{};
+const STAT=["New Lead","Contacted","Interested","Requirement Received","Quotation Sent","Negotiation","Booking Confirmed","Completed","Postponed","Lost","Do Not Contact"];
+const SRC=["Website","Google Maps","IndiaMART","LinkedIn","Referral","Social Media","Telecalling"];
+const DOM="@dailyhaulage.local";
+const $=s=>document.querySelector(s);
+const today=()=>new Date().toISOString().slice(0,10);
+const addd=n=>{const d=new Date();d.setDate(d.getDate()+n);return d.toISOString().slice(0,10)};
+const E=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const inr=n=>"₹"+Number(n||0).toLocaleString("en-IN");
+const won=l=>["Booking Confirmed","Completed"].includes(l.status);
+const open=l=>!["Completed","Lost","Do Not Contact","Postponed"].includes(l.status);
+const cls=s=>["Booking Confirmed","Completed"].includes(s)?"s-won":["Lost","Do Not Contact"].includes(s)?"s-lost":"s-mid";
+let sb,S={me:null,users:[],leads:[],tasks:[],logs:[]},view="dash",q="",fs="",fi="";
+const isA=()=>S.me.role==="admin";
+const nm=id=>(S.users.find(u=>u.id==id)||{}).name||"Unassigned";
+const un=u=>String(u.email||"").replace(DOM,"");
+const act=()=>S.users.filter(u=>u.active);
+const team=()=>S.users.filter(u=>u.role!=="admin"&&u.active);
+const run=async p=>{const{data,error}=await p;if(error)throw new Error(error.message);return data};
+const clean=o=>{const r={};for(const k in o)r[k]=o[k]===""?null:o[k];return r};
+
+function showLogin(msg){$("#app").hidden=true;$("#login").hidden=false;$("#lerr").textContent=msg||""}
+async function boot(){
+ if(!window.supabase||!C.SUPABASE_URL||C.SUPABASE_URL.includes("YOUR-PROJECT")){showLogin("Setup needed: add your Supabase URL and anon key to config.js");return}
+ sb=sb||window.supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY);
+ const{data:{session}}=await sb.auth.getSession();
+ if(!session)return showLogin();
+ try{
+  const me=await run(sb.from("profiles").select("*").eq("id",session.user.id).single());
+  if(!me.active){await sb.auth.signOut();return showLogin("This account is disabled. Contact the admin.")}
+  S.me=me;
+ }catch(e){await sb.auth.signOut();return showLogin("Could not load your profile: "+e.message)}
+ $("#login").hidden=true;$("#app").hidden=false;view="dash";nav();await refresh()}
+async function refresh(){
+ try{
+  const[users,leads,tasks,logs]=await Promise.all([
+   run(isA()?sb.from("profiles").select("*").order("joined"):sb.from("team_directory").select("*")),
+   run(sb.from("leads").select("*").order("id",{ascending:false})),
+   run(sb.from("tasks").select("*").order("id",{ascending:false})),
+   run(sb.from("logs").select("*").order("date",{ascending:false}).order("id",{ascending:false}))]);
+  Object.assign(S,{users,leads:leads.map(l=>({...l,value:Number(l.value)||0})),tasks,logs});render()
+ }catch(e){$("#m").innerHTML=`<p class="err">Could not load data: ${E(e.message)}</p>`}}
+function nav(){
+ const it=[["dash","Dashboard"],["leads","Leads"],...(isA()?[["team","Team"]]:[]),["tasks","Tasks"],["log","Daily log"]];
+ $("#nav").innerHTML=it.map(([v,l])=>`<button data-v="${v}" class="${v===view?"on":""}">${l}</button>`).join("");
+ $("#nav").querySelectorAll("button").forEach(b=>b.onclick=()=>{view=b.dataset.v;nav();render()});
+ $("#who").innerHTML=`<b>${E(S.me.name)}</b><small>${E(S.me.role)}</small>`}
+function render(){({dash:vDash,leads:vLeads,team:vTeam,tasks:vTasks,log:vLog})[view]()}
+
+$("#lf").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);$("#lerr").textContent="";
+ if(!sb){await boot();if(!sb)return}
+ let u=String(f.get("u")).trim().toLowerCase();if(!u.includes("@"))u+=DOM;
+ const{error}=await sb.auth.signInWithPassword({email:u,password:f.get("p")});
+ if(error)return $("#lerr").textContent="Wrong username or password";
+ e.target.reset();boot()};
+$("#out").onclick=async()=>{await sb.auth.signOut();S.me=null;showLogin()};
+$("#cpw").onclick=()=>dlg(`<h2>Change password</h2><div class="f"><label class="w">Current password<input name="current" type="password" required></label><label class="w">New password (8+ characters)<input name="new" type="password" minlength="8" required></label></div>`,async v=>{
+ const{error:e1}=await sb.auth.signInWithPassword({email:S.me.email,password:v.current});if(e1)throw new Error("Current password is wrong");
+ const{error}=await sb.auth.updateUser({password:v.new});if(error)throw new Error(error.message)});
+
+function vDash(){
+ const L=S.leads,t=today(),late=L.filter(l=>open(l)&&l.next_fu&&l.next_fu<=t).sort((a,b)=>a.next_fu.localeCompare(b.next_fu));
+ const W=L.filter(won),mx=Math.max(1,...STAT.map(s=>L.filter(l=>l.status===s).length)),wk=addd(-6);
+ const pend=S.tasks.filter(x=>x.status!=="Done");
+ $("#m").innerHTML=`<h1>${isA()?"Dashboard":"My dashboard"}</h1><p class="sub">${new Date().toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</p>
+ <div class="kpis"><div class="kpi"><b>${L.length}</b><span>Total leads</span></div><div class="kpi"><b>${L.filter(l=>["Interested","Requirement Received","Quotation Sent","Negotiation"].includes(l.status)).length}</b><span>Qualified, in progress</span></div><div class="kpi"><b>${L.filter(l=>l.status==="Quotation Sent").length}</b><span>Quotations sent</span></div><div class="kpi"><b>${W.length}</b><span>Confirmed bookings</span></div><div class="kpi"><b>${L.length?Math.round(W.length/L.length*100):0}%</b><span>Conversion rate</span></div><div class="kpi"><b>${inr(W.reduce((a,l)=>a+l.value,0))}</b><span>Booking value</span></div></div>
+ <div class="grid"><div class="card"><h2>Pipeline</h2>${STAT.map(s=>{const n=L.filter(l=>l.status===s).length;return`<div class="row"><span class="l">${s}</span><span class="t"><i style="width:${n/mx*100}%"></i></span><span class="n">${n}</span></div>`}).join("")}</div>
+ <div class="card"><h2>Follow-ups due or overdue (${late.length})</h2>${late.length?late.map(l=>`<div class="row"><span style="flex:1"><b>${E(l.company)}</b><br><small class="${l.next_fu<t?"late":""}">${l.next_fu<t?"Overdue since ":"Due today "}${l.next_fu}</small></span><span>${E(nm(l.owner_id))}</span><button class="btn sm" onclick="editLead(${l.id})">Open</button></div>`).join(""):'<div class="empty">No follow-ups pending.</div>'}</div>
+ ${isA()?`<div class="card"><h2>Team performance</h2>${team().length?`<table style="min-width:0"><tr><th>Name</th><th>Leads</th><th>Booked</th><th>Calls (7d)</th><th>Open tasks</th></tr>${team().map(u=>`<tr><td>${E(u.name)}</td><td>${L.filter(l=>l.owner_id===u.id).length}</td><td>${W.filter(l=>l.owner_id===u.id).length}</td><td>${S.logs.filter(x=>x.user_id===u.id&&x.date>=wk).reduce((a,x)=>a+x.calls,0)}</td><td>${pend.filter(x=>x.user_id===u.id).length}</td></tr>`).join("")}</table>`:'<div class="empty">Add team members under Team.</div>'}</div>`:`<div class="card"><h2>My open tasks (${pend.length})</h2>${pend.length?pend.map(x=>`<div class="row"><span style="flex:1">${E(x.title)}<br><small class="${x.due&&x.due<t?"late":""}">Due ${E(x.due)}</small></span></div>`).join(""):'<div class="empty">No open tasks.</div>'}</div>`}
+ <div class="card"><h2>Lead sources</h2>${SRC.map(s=>{const n=L.filter(l=>l.source===s).length;return`<div class="row"><span class="l">${s}</span><span class="t"><i style="width:${L.length?n/L.length*100:0}%"></i></span><span class="n">${n}</span></div>`}).join("")}</div></div>`}
+
+function vLeads(){
+ const L=S.leads.filter(l=>(!fs||l.status===fs)&&(!fi||l.owner_id===fi)&&(!q||JSON.stringify(l).toLowerCase().includes(q.toLowerCase())));
+ $("#m").innerHTML=`<h1>Leads</h1><p class="sub">${isA()?"All leads across the team.":"Leads assigned to you."}</p>
+ <div class="bar"><button class="btn pri" onclick="editLead()">Add lead</button><input id="q" placeholder="Search company, route, mobile" value="${E(q)}"><select id="fs"><option value="">All statuses</option>${STAT.map(s=>`<option ${s===fs?"selected":""}>${s}</option>`).join("")}</select>${isA()?`<select id="fi"><option value="">All executives</option>${act().map(u=>`<option value="${u.id}" ${u.id===fi?"selected":""}>${E(u.name)}</option>`).join("")}</select>`:""}<button class="btn" id="csv">Export CSV</button></div>
+ <div class="wrap"><table><tr><th>Company</th><th>Route and vehicle</th><th>Status</th><th>Owner</th><th>Next follow-up</th><th>Value</th><th></th></tr>
+ ${L.length?L.map(l=>`<tr><td><b>${E(l.company)}</b><small>${E(l.contact)} · ${E(l.mobile)}</small></td><td>${E(l.pickup)} to ${E(l.delivery)}<small>${E(l.vehicle)} · ${E(l.cargo)} · ${E(l.freq)}</small></td><td><span class="tag ${cls(l.status)}">${E(l.status)}</span></td><td>${E(nm(l.owner_id))}<small>${E(l.source)}</small></td><td class="${open(l)&&l.next_fu&&l.next_fu<today()?"late":""}">${E(l.next_fu)}</td><td>${inr(l.value)}</td><td><button class="btn sm" onclick="editLead(${l.id})">Edit</button></td></tr>`).join(""):'<tr><td colspan="7" class="empty">No leads match. Add your first lead.</td></tr>'}</table></div>`;
+ $("#q").oninput=e=>{q=e.target.value;vLeads();const x=$("#q");x.focus();x.setSelectionRange(q.length,q.length)};
+ $("#fs").onchange=e=>{fs=e.target.value;vLeads()};if($("#fi"))$("#fi").onchange=e=>{fi=e.target.value;vLeads()};
+ $("#csv").onclick=()=>{const k=["company","contact","mobile","industry","pickup","delivery","vehicle","cargo","freq","source","status","next_fu","value","remarks"];
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([[k.join(","),...L.map(l=>k.map(c=>'"'+String(l[c]??"").replace(/"/g,'""')+'"').join(","))].join("\n")],{type:"text/csv"}));a.download="leads.csv";a.click()}}
+
+function dlg(html,save,del){
+ const f=$("#frm");
+ f.innerHTML=html+`<p class="err" id="err"></p><div class="bar" style="margin:12px 0 0"><button class="btn pri">Save</button><button type="button" class="btn" id="cn">Cancel</button><span style="flex:1"></span>${del?'<button type="button" class="btn del" id="del">Delete</button>':""}</div>`;
+ $("#dlg").showModal();$("#cn").onclick=()=>$("#dlg").close();
+ f.onsubmit=async e=>{e.preventDefault();try{await save(Object.fromEntries(new FormData(f)));$("#dlg").close();await refresh()}catch(x){$("#err").textContent=x.message}};
+ if(del){const b=$("#del");b.onclick=async()=>{if(!b.dataset.s){b.dataset.s=1;b.textContent="Click again to delete";return}
+  try{await del();$("#dlg").close();await refresh()}catch(x){$("#err").textContent=x.message}}}}
+const opt=(a,v)=>a.map(x=>`<option ${x===v?"selected":""}>${E(x)}</option>`).join("");
+const fld=(k,l,v,t="text",w="",x="")=>`<label class="${w}">${l}<input name="${k}" type="${t}" value="${E(v)}" ${x}></label>`;
+const userSel=(k,v,l)=>`<label>${l}<select name="${k}"><option value="">Unassigned</option>${act().map(u=>`<option value="${u.id}" ${u.id===v?"selected":""}>${E(u.name)}</option>`).join("")}</select></label>`;
+
+window.editLead=id=>{
+ const l=S.leads.find(x=>x.id===id)||{company:"",contact:"",mobile:"",industry:"",pickup:"",delivery:"",vehicle:"",cargo:"",freq:"Weekly",source:"Telecalling",owner_id:S.me.id,status:"New Lead",next_fu:addd(1),value:0,remarks:""};
+ dlg(`<h2>${id?"Edit lead":"Add lead"}</h2><div class="f">${fld("company","Company name *",l.company,"text","","required")}${fld("contact","Contact person",l.contact)}${fld("mobile","Mobile number",l.mobile,"tel")}${fld("industry","Industry",l.industry)}${fld("pickup","Pickup location",l.pickup)}${fld("delivery","Delivery location",l.delivery)}${fld("vehicle","Vehicle requirement",l.vehicle)}${fld("cargo","Load type",l.cargo)}
+ <label>Trip frequency<select name="freq">${opt(["Daily","Weekly","Monthly","Ad hoc"],l.freq)}</select></label><label>Lead source<select name="source">${opt(SRC,l.source)}</select></label>
+ ${isA()?userSel("owner_id",l.owner_id,"Assigned executive"):""}<label>Status<select name="status">${opt(STAT,l.status)}</select></label>
+ ${fld("next_fu","Next follow-up",l.next_fu,"date")}${fld("value","Trip value (₹)",l.value,"number")}<label class="w">Remarks<textarea name="remarks" rows="2">${E(l.remarks)}</textarea></label></div>`,
+ v=>{v=clean(v);v.value=+v.value||0;v.owner_id=isA()?(v.owner_id||null):S.me.id;
+  return run(id?sb.from("leads").update(v).eq("id",id):sb.from("leads").insert(v))},
+ isA()&&id?()=>run(sb.from("leads").delete().eq("id",id)):null)};
+
+function vTeam(){
+ const wk=addd(-6);
+ $("#m").innerHTML=`<h1>Team</h1><p class="sub">Create a login for every employee and intern. Disabled users cannot sign in but their work is kept.</p><div class="bar"><button class="btn pri" onclick="editUser()">Add user</button></div>
+ <div class="wrap"><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Leads</th><th>Booked</th><th>Calls (7d)</th><th>Status</th><th></th></tr>
+ ${S.users.map(u=>`<tr><td><b>${E(u.name)}</b><small>${E(u.phone)}</small></td><td>${E(un(u))}</td><td>${E(u.role)}</td><td>${S.leads.filter(l=>l.owner_id===u.id).length}</td><td>${S.leads.filter(l=>l.owner_id===u.id&&won(l)).length}</td><td>${S.logs.filter(x=>x.user_id===u.id&&x.date>=wk).reduce((a,x)=>a+x.calls,0)} <small>target ${u.target}/day</small></td><td><span class="tag ${u.active?"s-won":"s-lost"}">${u.active?"Active":"Disabled"}</span></td><td><button class="btn sm" onclick="editUser('${u.id}')">Edit</button></td></tr>`).join("")}</table></div>`}
+async function fn(body){
+ const{data,error}=await sb.functions.invoke("manage-user",{body});
+ if(error)throw new Error("Could not reach the user service. Is the manage-user function deployed? ("+error.message+")");
+ if(data&&data.error)throw new Error(data.error)}
+window.editUser=id=>{
+ const u=S.users.find(x=>x.id===id)||{name:"",email:"",role:"intern",phone:"",target:15,active:true};
+ dlg(`<h2>${id?"Edit user":"Add user"}</h2><div class="f">${fld("name","Full name *",u.name,"text","","required")}${fld("username","Username *",un(u),"text","",id?"readonly":"required autocomplete=off")}
+ ${fld("password",id?"New password (leave blank to keep)":"Password * (8+ characters)","","text","",(id?"":"required ")+'minlength="8" autocomplete="off"')}
+ <label>Role<select name="role">${opt(["intern","employee","admin"],u.role)}</select></label>${fld("phone","Mobile",u.phone,"tel")}${fld("target","Daily call target",u.target,"number")}
+ <label>Status<select name="active"><option value="1">Active</option><option value="0" ${u.active?"":"selected"}>Disabled</option></select></label></div>`,
+ v=>{const b={...v,active:v.active==="1"};if(!b.password)delete b.password;
+  return id?fn({action:"update",id,...b}):fn({action:"create",...b})})};
+
+function vTasks(){
+ const t=today();
+ $("#m").innerHTML=`<h1>Tasks</h1><p class="sub">${isA()?"Work assigned to the team.":"Work assigned to you. Update the status as you go."}</p>${isA()?'<div class="bar"><button class="btn pri" onclick="editTask()">Assign task</button></div>':""}
+ <div class="wrap"><table><tr><th>Task</th><th>Assigned to</th><th>Due</th><th>Status</th><th></th></tr>
+ ${S.tasks.length?S.tasks.map(x=>`<tr><td>${E(x.title)}</td><td>${E(nm(x.user_id))}</td><td class="${x.status!=="Done"&&x.due&&x.due<t?"late":""}">${E(x.due)}</td><td><span class="tag ${x.status==="Done"?"s-won":"s-mid"}">${x.status}</span></td><td><button class="btn sm" onclick="editTask(${x.id})">${isA()?"Edit":"Update"}</button></td></tr>`).join(""):'<tr><td colspan="5" class="empty">No tasks yet.</td></tr>'}</table></div>`}
+window.editTask=id=>{
+ const x=S.tasks.find(a=>a.id===id)||{title:"",user_id:"",due:addd(1),status:"Pending"},st=`<label>Status<select name="status">${opt(["Pending","In progress","Done"],x.status)}</select></label>`;
+ dlg(isA()?`<h2>${id?"Edit task":"Assign task"}</h2><div class="f">${fld("title","Task *",x.title,"text","w","required")}${userSel("user_id",x.user_id,"Assign to")}${fld("due","Due date",x.due,"date")}${st}</div>`:`<h2>${E(x.title)}</h2><div class="f">${st}</div>`,
+ v=>{v=clean(v);return run(id?sb.from("tasks").update(v).eq("id",id):sb.from("tasks").insert(v))},
+ isA()&&id?()=>run(sb.from("tasks").delete().eq("id",id)):null)};
+
+function vLog(){
+ $("#m").innerHTML=`<h1>Daily log</h1><p class="sub">Calls made and leads added each day.</p><div class="bar"><button class="btn pri" onclick="editLog()">Add entry</button></div>
+ <div class="wrap"><table><tr><th>Date</th><th>Name</th><th>Calls</th><th>Leads added</th><th>Notes</th><th></th></tr>
+ ${S.logs.length?S.logs.map(x=>`<tr><td>${E(x.date)}</td><td>${E(nm(x.user_id))}</td><td>${x.calls}</td><td>${x.added}</td><td>${E(x.notes)}</td><td><button class="btn sm" onclick="editLog(${x.id})">Edit</button></td></tr>`).join(""):'<tr><td colspan="6" class="empty">No entries yet.</td></tr>'}</table></div>`}
+window.editLog=id=>{
+ const x=S.logs.find(a=>a.id===id)||{date:today(),user_id:S.me.id,calls:0,added:0,notes:""};
+ dlg(`<h2>${id?"Edit entry":"Add entry"}</h2><div class="f">${fld("date","Date",x.date,"date")}${isA()?userSel("user_id",x.user_id,"Team member"):""}${fld("calls","Calls made",x.calls,"number")}${fld("added","Leads added",x.added,"number")}<label class="w">Notes<textarea name="notes" rows="2">${E(x.notes)}</textarea></label></div>`,
+ v=>{v=clean(v);v.calls=+v.calls||0;v.added=+v.added||0;v.user_id=isA()?(v.user_id||S.me.id):S.me.id;
+  return run(id?sb.from("logs").update(v).eq("id",id):sb.from("logs").insert(v))},
+ isA()&&id?()=>run(sb.from("logs").delete().eq("id",id)):null)};
+boot();
+</script></body></html>
