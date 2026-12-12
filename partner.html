@@ -1,0 +1,472 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daily Haulage</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+
+<body style="--ac:#b5620a">
+<header>
+  <button id="mb" aria-label="Menu">☰</button>
+  <b>Daily Haulage</b>
+  <span class="role"></span>
+  <span id="who"></span>
+</header>
+
+<div class="lay">
+  <aside id="side">
+    <div id="nav"></div>
+    <a href="index.html" onclick="DH.signOut();return false">← Sign out</a>
+  </aside>
+  <main id="m">Connecting to Daily Haulage CRM...</main>
+</div>
+
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+<script src="config.js"></script>
+<script src="assets/core.js"></script>
+
+<script>
+window.W = window.W || {};
+
+const mv = () => D.veh;
+
+const trips = () => D.req.filter(r =>
+  D.veh.some(v => String(v.id) === String(r.veh))
+);
+
+/*
+  FIX:
+  Count unique vehicles that have at least one Pending document.
+  A vehicle can have multiple pending documents, but it must
+  count only once in the Overview.
+*/
+const pendingVerificationCount = () => {
+  const pendingVehicleIds = new Set(
+    D.docs
+      .filter(doc =>
+        String(doc.status || '').trim().toLowerCase() === 'pending'
+      )
+      .map(doc => String(doc.vehicle_id))
+  );
+
+  return mv().filter(vehicle =>
+    pendingVehicleIds.has(String(vehicle.id))
+  ).length;
+};
+
+const documentForm = (vehicleId, type) => `
+<form class="fm" style="margin-top:8px"
+      onsubmit="return sub(event,'doc')">
+  <input type="hidden" name="vehicle_id" value="${vehicleId}">
+  <input type="hidden" name="doc_type" value="${E(type)}">
+  <label>${E(type)} document
+    <input type="file" name="file" accept=".pdf,image/*" required>
+  </label>
+  <label>Expiry date (if applicable)
+    <input type="date" name="expires_on">
+  </label>
+  <button class="b p">Upload ${E(type)}</button>
+</form>`;
+
+H.addv = async form => {
+  const {data,error} = await DH.supabase
+    .from('vehicles')
+    .insert({
+      owner_id: DH.user.id,
+      reg: form.reg.trim().toUpperCase(),
+      category: form.cat,
+      capacity: form.cap,
+      model: form.model,
+      driver_option: form.drv,
+      status: 'Registered',
+      monthly_rent: 0
+    })
+    .select('id')
+    .single();
+
+  if (error) throw error;
+
+  await DH.refresh();
+  return 'Vehicle registered. Upload its documents next.';
+};
+
+H.doc = async form => {
+  const vehicleId = Number(form.vehicle_id);
+  const vehicle = fr(D.veh, vehicleId);
+
+  if (!vehicle) throw new Error('Vehicle not found.');
+
+  const file = form.file;
+
+  if (!(file instanceof File) || !file.size) {
+    throw new Error('Please select a document.');
+  }
+
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error('Document must be smaller than 10 MB.');
+  }
+
+  const path = await DH.upload(
+    'vehicle-docs',
+    DH.user.id + '/' + vehicleId,
+    file
+  );
+
+  const {error} = await DH.supabase
+    .from('vehicle_documents')
+    .insert({
+      vehicle_id: vehicleId,
+      doc_type: form.doc_type,
+      file_path: path,
+      expires_on: form.expires_on || null,
+      status: 'Pending'
+    });
+
+  if (error) throw error;
+
+  await DH.refresh();
+  return form.doc_type + ' document uploaded for verification.';
+};
+
+H.agree = async id => {
+  await DH.rpc('partner_accept_agreement', {
+    p_veh: Number(id)
+  });
+
+  await DH.refresh();
+  return 'Agreement accepted. Vehicle is available.';
+};
+
+H.av = async id => {
+  const vehicle = fr(D.veh,id);
+
+  if (!vehicle) throw new Error('Vehicle not found.');
+
+  const available = vehicle.st !== 'Available';
+
+  await DH.rpc('partner_set_availability', {
+    p_veh: Number(id),
+    p_available: available
+  });
+
+  await DH.refresh();
+
+  return available
+    ? 'Vehicle marked available.'
+    : 'Vehicle marked inactive.';
+};
+
+H.start = async id => {
+  await DH.rpc('partner_start_trip', {
+    p_req: Number(id)
+  });
+
+  await DH.refresh();
+  return 'Trip started successfully.';
+};
+
+H.gps = async id => {
+  if (!navigator.geolocation) {
+    throw new Error('GPS is not available on this device.');
+  }
+
+  if (window.W[id] != null) {
+    navigator.geolocation.clearWatch(window.W[id]);
+    delete window.W[id];
+    return 'Live location sharing stopped.';
+  }
+
+  let lastSent = 0;
+
+  window.W[id] = navigator.geolocation.watchPosition(
+    async position => {
+      if (Date.now() - lastSent < 8000) return;
+      lastSent = Date.now();
+
+      try {
+        await DH.rpc('partner_post_location', {
+          p_req: Number(id),
+          p_lat: position.coords.latitude,
+          p_lng: position.coords.longitude
+        });
+        toast('Live location updated.');
+      } catch (error) {
+        console.error('GPS update failed:', error);
+        toast('GPS update failed: ' + error.message);
+      }
+    },
+    error => {
+      toast('GPS error: ' + error.message);
+
+      if (window.W[id] != null) {
+        navigator.geolocation.clearWatch(window.W[id]);
+        delete window.W[id];
+      }
+    },
+    {
+      enableHighAccuracy: true,
+      maximumAge: 5000,
+      timeout: 15000
+    }
+  );
+
+  return 'Live GPS sharing started. Keep this page open.';
+};
+
+H.done = async form => {
+  const requestId = Number(form.request_id);
+  const km = Number(form.km);
+  const file = form.pod;
+
+  if (!km || km <= 0) {
+    throw new Error('Enter a valid trip distance in KM.');
+  }
+
+  if (!(file instanceof File) || !file.size) {
+    throw new Error('Please select the Proof of Delivery file.');
+  }
+
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error('Delivery proof must be smaller than 10 MB.');
+  }
+
+  const request = fr(D.req,requestId);
+
+  if (!request || request.st !== 'In Transit') {
+    throw new Error('This request is not currently in transit.');
+  }
+
+  const path = await DH.upload(
+    'delivery-docs',
+    DH.user.id + '/' + requestId,
+    file
+  );
+
+  await DH.rpc('partner_record_delivery', {
+    p_req: requestId,
+    p_km: km
+  });
+
+  await DH.rpc('partner_set_pod', {
+    p_req: requestId,
+    p_path: path
+  });
+
+  await DH.refresh();
+
+  return 'Delivery confirmed and proof uploaded successfully.';
+};
+
+/* Partner support ticket submission */
+H.tk = async form => {
+  const subject = String(form.subject || '').trim();
+  const message = String(form.msg || '').trim();
+
+  if (!subject || !message) {
+    throw new Error('Please enter both subject and message.');
+  }
+
+  if (subject.length > 150 || message.length > 3000) {
+    throw new Error('Subject or message is too long.');
+  }
+
+  const { error } = await DH.supabase
+    .from('tickets')
+    .insert({
+      user_id: DH.user.id,
+      subject: subject,
+      message: message,
+      status: 'Open'
+    });
+
+  if (error) throw error;
+
+  await DH.refresh();
+
+  return 'Support request submitted successfully.';
+};
+
+const vehicleRows = () => mv().map(vehicle => {
+  const vehicleDocuments = D.docs.filter(d =>
+    Number(d.vehicle_id) === Number(vehicle.id)
+  );
+
+  const actions = vehicle.st === 'Agreement Pending'
+    ? `<small>Rental: ${inr(vehicle.rent)} / month</small>
+       ${btn('Accept agreement','agree',vehicle.id,'p')}`
+    : ['Available','Inactive'].includes(vehicle.st)
+      ? btn(
+          vehicle.st === 'Available' ? 'Mark inactive' : 'Mark available',
+          'av',
+          vehicle.id
+        )
+      : '';
+
+  const documentCells = DOCS.map(type => {
+    const doc = vehicleDocuments.find(d => d.doc_type === type);
+
+    if (!doc) return documentForm(vehicle.id,type);
+
+    return `
+      <div>
+        <b>${E(type)}</b>
+        ${bd(doc.status)}
+        ${doc.note ? '<small>' + E(doc.note) + '</small>' : ''}
+      </div>`;
+  }).join('');
+
+  return [
+    `<b>${E(vehicle.reg)}</b>
+     <small>${E(vehicle.cat)} · ${E(vehicle.cap)} · ${E(vehicle.drv)}</small>
+     <small>${E(vehicle.model)}</small>`,
+    bd(vehicle.st),
+    documentCells,
+    actions
+  ];
+});
+
+const tripRows = () => trips().map(request => {
+  const vehicle = fr(D.veh,request.veh);
+
+  let actions = '-';
+
+  if (request.st === 'Vehicle Assigned') {
+    actions = btn('Start trip','start',request.id,'p');
+  }
+
+  if (request.st === 'In Transit') {
+    const gpsActive = window.W[request.id] != null;
+
+    actions = `
+      ${btn(
+        gpsActive ? 'Stop GPS sharing' : 'Share live GPS',
+        'gps',
+        request.id,
+        'p'
+      )}
+
+      <form class="fm" style="min-width:190px"
+            onsubmit="return sub(event,'done')">
+        <input type="hidden" name="request_id" value="${request.id}">
+        <label>Trip distance (KM)
+          <input name="km" type="number" min="0.1"
+                 step="0.1" required>
+        </label>
+        <label>Proof of Delivery
+          <input name="pod" type="file"
+                 accept=".pdf,image/*" required>
+        </label>
+        <button class="b p">Confirm delivery</button>
+      </form>`;
+  }
+
+  if (request.st === 'Delivered') {
+    actions = '<small>Delivery completed</small>';
+  }
+
+  return [
+    request.id,
+    E(request.from) + ' → ' + E(request.to),
+    E(request.cargo) + '<small>' + E(request.date) + '</small>',
+    vehicle ? E(vehicle.reg) : '-',
+    bd(request.st),
+    actions
+  ];
+});
+
+App({
+  role: 'Fleet Partner',
+  who: '',
+  pages: {
+    ov: {
+      t: 'Dashboard Overview',
+      v: () => {
+        const vehicles = mv();
+        const partnerTrips = trips();
+
+        return kp([
+          ['Registered vehicles',vehicles.length],
+
+          // FIXED: Count vehicles with at least one pending document.
+          ['Pending verification',pendingVerificationCount()],
+
+          ['Approved and active',vehicles.filter(v =>
+            ['Available','Assigned','On Trip','Active'].includes(v.st)).length],
+
+          ['Assigned now',vehicles.filter(v =>
+            ['Assigned','On Trip'].includes(v.st)).length],
+
+          ['Completed trips',partnerTrips.filter(r =>
+            r.st === 'Delivered').length],
+
+          ['Monthly rental total',inr(vehicles.reduce(
+            (sum,v) => sum + v.rent,0
+          ))]
+        ]);
+      }
+    },
+
+    veh: {
+      t: 'Vehicles, Documents and Agreement',
+      v: () => `
+        <div class="c">
+          <h2>Register a vehicle</h2>
+          <form class="fm" onsubmit="return sub(event,'addv')">
+            ${inp('reg','Registration number','text','required')}
+            <label>Category
+              <select name="cat" required>${opt(CATS)}</select>
+            </label>
+            ${inp('cap','Capacity','text','required')}
+            ${inp('model','Model and year','text','required')}
+            <label>Driver
+              <select name="drv" required>
+                ${opt(['With driver','Without driver'])}
+              </select>
+            </label>
+            <button class="b p">Add vehicle</button>
+          </form>
+        </div>
+        <h2>My vehicles</h2>` +
+        tbl(
+          ['Vehicle','Status','Documents','Actions'],
+          vehicleRows(),
+          'No vehicles registered yet.'
+        )
+    },
+
+    tr: {
+      t: 'Assigned Trips and Status Updates',
+      v: () => tbl(
+        ['#','Route','Cargo / date','Vehicle','Status','Update'],
+        tripRows(),
+        'No trips assigned yet.'
+      )
+    },
+
+    pay: {
+      t: 'Monthly Rental and Payments',
+      v: () => tbl(
+        ['Vehicle','Period','Monthly rental','Payment status'],
+        D.rentals.map(payment => {
+          const vehicle = fr(D.veh,payment.vehicle_id);
+
+          return [
+            vehicle ? E(vehicle.reg) : 'Vehicle #' + payment.vehicle_id,
+            E(payment.period),
+            inr(payment.amount),
+            bd(payment.status)
+          ];
+        }),
+        'No rental payment records yet.'
+      )
+    }
+  }
+});
+</script>
+</body>
+</html>

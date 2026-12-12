@@ -324,18 +324,53 @@ const run=async p=>{const{data,error}=await p;if(error)throw new Error(error.mes
 const clean=o=>{const r={};for(const k in o)r[k]=o[k]===""?null:o[k];return r};
 
 function showLogin(msg){$("#app").hidden=true;$("#login").hidden=false;$("#lerr").textContent=msg||""}
+
 async function boot(){
- if(!window.supabase||!C.SUPABASE_URL||C.SUPABASE_URL.includes("YOUR-PROJECT")){showLogin("Setup needed: add your Supabase URL and anon key to config.js");return}
+ if(!window.supabase||!C.SUPABASE_URL||C.SUPABASE_URL.includes("YOUR-PROJECT")){
+  showLogin("Setup needed: add your Supabase URL and anon key to config.js");
+  return;
+ }
+
  sb=sb||window.supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY);
+
  const{data:{session}}=await sb.auth.getSession();
  if(!session)return showLogin();
+
  try{
   const me=await run(sb.from("profiles").select("*").eq("id",session.user.id).single());
-  if(!me.active){await sb.auth.signOut();return showLogin("This account is disabled. Contact the admin.")}
+
+  if(!me.active){
+   await sb.auth.signOut();
+   return showLogin("This account is disabled. Contact the admin.");
+  }
+
   S.me=me;
- }catch(e){await sb.auth.signOut();return showLogin("Could not load your profile: "+e.message)}
- $("#login").hidden=true;$("#app").hidden=false;view="dash";nav();await refresh()
+
+  // Route Client users to the Client Dashboard
+  if(me.role==="client"){
+   location.replace("client.html");
+   return;
+  }
+
+  // Route Fleet Partner users to the Fleet Partner Dashboard
+  if(me.role==="partner"){
+   location.replace("partner.html");
+   return;
+  }
+
+ }catch(e){
+  await sb.auth.signOut();
+  return showLogin("Could not load your profile: "+e.message);
+ }
+
+ // Keep the existing CRM for its original users
+ $("#login").hidden=true;
+ $("#app").hidden=false;
+ view="dash";
+ nav();
+ await refresh();
 }
+
 async function refresh(){
  try{
   const[users,leads,tasks,logs]=await Promise.all([
@@ -360,7 +395,8 @@ $("#lf").onsubmit=async e=>{
  let u=String(f.get("u")).trim().toLowerCase();if(!u.includes("@"))u+=DOM;
  const{error}=await sb.auth.signInWithPassword({email:u,password:f.get("p")});
  if(error)return $("#lerr").textContent="Wrong username or password";
- e.target.reset();boot()
+ e.target.reset();
+ await boot();
 };
 $("#out").onclick=async()=>{await sb.auth.signOut();S.me=null;showLogin()};
 $("#cpw").onclick=()=>dlg(`<h2>Change password</h2><div class="f"><label class="w">Current password<input name="current" type="password" required></label><label class="w">New password (8+ characters)<input name="new" type="password" minlength="8" required></label></div>`,async v=>{

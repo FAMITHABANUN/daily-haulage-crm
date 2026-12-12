@@ -1,0 +1,457 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daily Haulage</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+
+<body style="--ac:#1c5fa6">
+<header>
+  <button id="mb" aria-label="Menu">☰</button>
+  <b>Daily Haulage</b>
+  <span class="role"></span>
+  <span id="who"></span>
+</header>
+
+<div class="lay">
+  <aside id="side">
+    <div id="nav"></div>
+    <a href="index.html" onclick="DH.signOut();return false">← Sign out</a>
+  </aside>
+  <main id="m">Connecting to Daily Haulage CRM...</main>
+</div>
+
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+<script src="config.js"></script>
+<script src="assets/core.js"></script>
+
+<script>
+let SEL = null;
+
+const mine = () => D.req;
+
+const planCard = a => {
+  const remaining = a.km - a.used;
+  const percent = a.km ? Math.min(100, a.used / a.km * 100) : 0;
+
+  return `
+  <div class="c" style="border-left:5px solid var(--am)">
+    <b>${E(a.plan)} plan · ${E(a.st)}</b>
+    <small>Valid ${E(a.start || 'Pending activation')} to ${E(a.end || '-')}</small>
+    <div class="k" style="margin:10px 0">
+      <div><b>${a.km}</b><span>KM pool</span></div>
+      <div><b>${a.used}</b><span>KM used</span></div>
+      <div><b>${Math.max(0, remaining)}</b><span>KM remaining</span></div>
+    </div>
+    <div class="row">
+      <i style="width:${percent}%"></i>
+      <b>${Math.round(percent)}%</b>
+    </div>
+    ${remaining < 0
+      ? `<small style="color:var(--r)">Pool exceeded by ${-remaining} KM.</small>`
+      : ''}
+  </div>`;
+};
+
+/* FIX: Exclude the NULL-priced Enterprise database entry.
+   Enterprise is displayed separately as a custom enquiry option. */
+
+const grid = () => {
+  const standardPlans = PLANS.filter(p =>
+    p.n !== 'Enterprise' &&
+    p.fee != null &&
+    p.km != null
+  );
+
+  return `
+  <div class="g3">
+    ${standardPlans.map(p => `
+      <div class="c">
+        <b>${E(p.n)}</b>
+        <div style="font-size:20px;font-weight:700">
+          ${inr(p.fee)} / month
+        </div>
+        <small>${p.km.toLocaleString('en-IN')} KM / month</small>
+        <small>${E(p.who)}</small>
+        ${btn('Select plan','sel',"'"+p.n+"'",SEL===p.n?'p':'')}
+      </div>
+    `).join('')}
+
+    <div class="c">
+      <b>Enterprise</b>
+      <div style="font-size:20px;font-weight:700">Custom pricing</div>
+      <small>For large manufacturers and exporters.</small>
+      <small>Custom monthly KM pool.</small>
+      ${btn('Request Enterprise plan','sel',"'Enterprise'",SEL==='Enterprise'?'p':'')}
+    </div>
+  </div>`;
+};
+
+const payPanel = () => {
+  if (!SEL) return '';
+
+  if (SEL === 'Enterprise') {
+    return `
+    <h2>Enterprise enquiry</h2>
+    <div class="c">
+      <form class="fm" onsubmit="return sub(event,'ent')">
+        ${inp('km','Expected monthly KM','number','required min="1"')}
+        <label>Requirements
+          <input name="note" placeholder="Describe your transport needs">
+        </label>
+        <button class="b p">Request Enterprise plan</button>
+      </form>
+      <small>Our team will review your requirements and set the KM pool and fee.</small>
+    </div>`;
+  }
+
+  const existing = typeof SEL === 'number' ? fr(D.sub, SEL) : null;
+  const selectedPlan = existing
+    ? {n:existing.plan,km:existing.km,fee:existing.fee}
+    : PLANS.find(p => p.n === SEL);
+
+  if (!selectedPlan) return '';
+
+  return `
+  <h2>Payment for ${E(selectedPlan.n)} plan</h2>
+  <div class="c">
+    <div class="k">
+      <div><b>${inr(selectedPlan.fee)}</b><span>Monthly fee</span></div>
+      <div><b>${inr(gst(selectedPlan.fee))}</b><span>GST ${GST}%</span></div>
+      <div><b>${inr(tot(selectedPlan.fee))}</b><span>Total payable</span></div>
+    </div>
+
+    <div class="c" style="margin-bottom:12px">
+      <b>Payment instructions</b>
+      <small>Please contact Daily Haulage for verified bank or UPI details.</small>
+      <small>Do not transfer money to unverified account details.</small>
+    </div>
+
+    <form class="fm" onsubmit="return sub(event,'paid')">
+      <input type="hidden" name="plan" value="${E(selectedPlan.n)}">
+      <input type="hidden" name="sid" value="${existing ? existing.id : ''}">
+
+      ${inp('txn','Transaction number','text','required')}
+      ${inp('date','Payment date','date','required max="'+today()+'"')}
+
+      <label>Payment proof
+        <input type="file" name="shot" accept="image/*,.pdf" required>
+      </label>
+
+      <button class="b p">Submit payment proof</button>
+    </form>
+
+    <small>Your subscription will activate after the team verifies the payment.</small>
+  </div>`;
+};
+
+H.sel = plan => {
+  SEL = SEL === plan ? null : plan;
+  return '';
+};
+
+H.newq = async form => {
+  const {data,error} = await DH.supabase
+    .from('requests')
+    .insert({
+      client_id: DH.user.id,
+      pickup: form.from,
+      delivery: form.to,
+      category: form.cat,
+      cargo: form.cargo,
+      ship_date: form.date,
+      status: 'Submitted'
+    })
+    .select('id')
+    .single();
+
+  if (error) throw error;
+
+  location.hash = 'req';
+  await DH.refresh();
+
+  return 'Transport request submitted successfully.';
+};
+
+H.acc = async id => {
+  await DH.rpc('client_respond_quote', {
+    p_id: Number(id),
+    p_accept: true
+  });
+
+  await DH.refresh();
+  return 'Quotation accepted.';
+};
+
+H.rej = async id => {
+  await DH.rpc('client_respond_quote', {
+    p_id: Number(id),
+    p_accept: false
+  });
+
+  await DH.refresh();
+  return 'Quotation rejected.';
+};
+
+H.cx = async id => {
+  await DH.rpc('cancel_request', {
+    p_id: Number(id)
+  });
+
+  await DH.refresh();
+  return 'Request cancelled.';
+};
+
+H.trk = id => {
+  window.DH_TRACKING_ID = id;
+  TK = TK === id ? null : id;
+  return '';
+};
+
+H.pod = async id => {
+  const request = fr(D.req,id);
+
+  if (!request || !request.pod_path) {
+    throw new Error('Delivery proof is not available yet.');
+  }
+
+  const url = await DH.signedUrl('delivery-docs',request.pod_path);
+  window.open(url,'_blank','noopener');
+
+  return 'Delivery proof opened.';
+};
+
+H.ent = async form => {
+  const note =
+    'Expected monthly KM: ' + form.km +
+    '. Requirements: ' + (form.note || 'Not specified');
+
+  await DH.rpc('request_enterprise', {
+    p_note: note
+  });
+
+  SEL = null;
+  await DH.refresh();
+
+  return 'Enterprise enquiry submitted.';
+};
+
+H.paid = async form => {
+  const file = form.shot;
+
+  if (!(file instanceof File) || !file.size) {
+    throw new Error('Please select your payment proof.');
+  }
+
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error('Payment proof must be smaller than 10 MB.');
+  }
+
+  let subscriptionId = Number(form.sid || 0);
+
+  if (!subscriptionId) {
+    subscriptionId = await DH.rpc('client_select_plan', {
+      p_plan: form.plan
+    });
+  }
+
+  const path = await DH.upload(
+    'payment-proofs',
+    DH.user.id + '/' + subscriptionId,
+    file
+  );
+
+  await DH.rpc('submit_subscription_payment', {
+    p_id: subscriptionId,
+    p_txn_number: form.txn,
+    p_payment_date: form.date,
+    p_proof_path: path
+  });
+
+  SEL = null;
+  await DH.refresh();
+
+  return 'Payment proof submitted. Awaiting verification.';
+};
+
+H.tk = async form => {
+  const {error} = await DH.supabase
+    .from('tickets')
+    .insert({
+      user_id: DH.user.id,
+      subject: form.subject,
+      message: form.msg,
+      status: 'Open'
+    });
+
+  if (error) throw error;
+
+  await DH.refresh();
+  return 'Support request submitted.';
+};
+
+const subscriptionRows = () =>
+  D.sub.map(s => [
+    E(s.plan) + '<small>' + s.km + ' KM pool</small>',
+    inr(s.total_amount || tot(s.fee)),
+    bd(s.st) +
+      (s.why ? '<small>' + E(s.why) + '</small>' : ''),
+    ['Awaiting Payment','Payment Rejected'].includes(s.st)
+      ? btn(s.st === 'Payment Rejected' ? 'Resubmit payment' : 'Pay now',
+          'sel',s.id,'p')
+      : s.st === 'Active'
+        ? '<small>Until ' + E(s.end || '-') + '</small>'
+        : '-'
+  ]);
+
+App({
+  role: 'Client',
+  who: '',
+  pages: {
+    ov: {
+      t: 'Dashboard Overview',
+      v: () => {
+        const requests = mine();
+        const active = activeSub();
+
+        return kp([
+          ['Total requests',requests.length],
+          ['Pending quotations',requests.filter(x =>
+            ['Submitted','Under Review','Quotation Sent'].includes(x.st)).length],
+          ['Confirmed bookings',requests.filter(x =>
+            ['Confirmed','Vehicle Assigned'].includes(x.st)).length],
+          ['Ongoing trips',requests.filter(x => x.st === 'In Transit').length],
+          ['Completed trips',requests.filter(x => x.st === 'Delivered').length],
+          ['Subscription',active ? active.plan : 'None']
+        ]) +
+        (active
+          ? planCard(active)
+          : `<div class="c">
+               <b>No active subscription</b>
+               <small>Choose a plan under Fleet Subscription.</small>
+             </div>`);
+      }
+    },
+
+    q: {
+      t: 'Request a Quote',
+      v: () => {
+        const active = activeSub();
+
+        return `
+        <div class="c">
+          <small>
+            ${active
+              ? 'Your ' + E(active.plan) + ' subscription is active.'
+              : 'No active subscription. Your trips will be quoted individually.'}
+          </small>
+
+          <form class="fm" onsubmit="return sub(event,'newq')">
+            ${inp('from','Pickup location','text','required')}
+            ${inp('to','Delivery location','text','required')}
+
+            <label>Vehicle category
+              <select name="cat" required>${opt(CATS)}</select>
+            </label>
+
+            ${inp('cargo','Cargo details','text','required')}
+            ${inp('date','Expected date','date','required min="'+today()+'"')}
+
+            <button class="b p">Submit request</button>
+          </form>
+        </div>`;
+      }
+    },
+
+    req: {
+      t: 'My Requests, Vehicles and Tracking',
+      v: () => trkPanel() +
+        tbl(
+          ['#','Route','Cargo / date','Status','Quotation','Vehicle','Actions'],
+          mine().map(r => [
+            r.id,
+            E(r.from) + ' to ' + E(r.to) + '<small>' + E(r.cat) + '</small>',
+            E(r.cargo) + '<small>' + E(r.date) + '</small>',
+            bd(r.st),
+            r.amt ? inr(r.amt) : '-',
+            r.veh ? 'Vehicle #' + r.veh : '-',
+            (r.st === 'Quotation Sent'
+              ? btn('Accept','acc',r.id,'p') + btn('Reject','rej',r.id,'x')
+              : '') +
+            (r.st === 'In Transit'
+              ? btn('Track live','trk',r.id,'p')
+              : '') +
+            (r.st === 'Delivered'
+              ? btn('Download POD','pod',r.id)
+              : '') +
+            (['Submitted','Under Review','Accepted'].includes(r.st)
+              ? btn('Cancel','cx',r.id,'x')
+              : '')
+          ]),
+          'No requests yet. Use Request a Quote.'
+        )
+    },
+
+    fs: {
+      t: 'Fleet Subscription',
+      v: () => {
+        const active = activeSub();
+
+        return (active
+          ? planCard(active)
+          : `<div class="c">
+               <b>No active subscription</b>
+               <small>Select a plan and submit payment proof.</small>
+             </div>`) +
+
+          '<h2>Subscription plans</h2>' +
+          grid() +
+          payPanel() +
+
+          '<h2>My subscriptions</h2>' +
+          tbl(
+            ['Plan','Amount (incl. GST)','Status','Action'],
+            subscriptionRows(),
+            'No subscriptions yet.'
+          ) +
+
+          '<h2>Vehicle categories and indicative rates</h2>' +
+          tbl(
+            ['Vehicle category','Indicative rate'],
+            CATS.map(category => [
+              E(category),
+              RATES[category]
+                ? inr(RATES[category]) + '/KM'
+                : 'Contact operations'
+            ])
+          ) +
+
+          '<small>Rates shown are indicative. Confirm commercial rates with Daily Haulage before payment.</small>';
+      }
+    },
+
+    inv: {
+      t: 'Invoices and Payments',
+      v: () => tbl(
+        ['Reference','Type','Amount','GST','Total','Status'],
+        D.inv.map(invoice => [
+          E(invoice.ref),
+          E(invoice.type),
+          inr(invoice.amt),
+          inr(invoice.gst),
+          inr(invoice.total || invoice.amt + invoice.gst),
+          bd(invoice.st)
+        ]),
+        'Invoices appear after delivery or subscription activation.'
+      )
+    }
+  }
+});
+</script>
+</body>
+</html>

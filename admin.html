@@ -1,0 +1,624 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daily Haulage | Admin Dashboard</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+
+<body style="--ac:#0f7569">
+
+<header>
+  <button id="mb" aria-label="Menu">☰</button>
+  <b>Daily Haulage</b>
+  <span class="role"></span>
+  <span id="who"></span>
+</header>
+
+<div class="lay">
+  <aside id="side">
+    <div id="nav"></div>
+    <a href="index.html">← All dashboards</a>
+  </aside>
+  <main id="m">Connecting to Daily Haulage CRM...</main>
+</div>
+
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+<script src="config.js"></script>
+<script src="assets/core.js"></script>
+
+<script>
+/* =========================================================
+   DAILY HAULAGE ADMIN DASHBOARD
+========================================================= */
+
+const CLIENT_ROLES = ['client'];
+const VEHICLE_DOC_TYPES = ['RC','Permit','Fitness','Insurance'];
+
+const adminClients = () => {
+  const ids = new Set([
+    ...D.req.map(r => r.client),
+    ...D.sub.map(s => s.client),
+    ...D.inv.map(i => i.client)
+  ].filter(Boolean));
+
+  return ids.size;
+};
+
+const partnerIds = () => new Set(
+  D.veh.map(v => v.owner).filter(Boolean)
+);
+
+const vehicleDocuments = id =>
+  (D.docs || []).filter(d =>
+    Number(d.vehicle_id) === Number(id)
+  );
+
+const vehicleDocumentSummary = id => {
+  const docs = vehicleDocuments(id);
+
+  return VEHICLE_DOC_TYPES.map(type => {
+    const matching = docs.filter(d => d.doc_type === type);
+
+    if (!matching.length) {
+      return `<span>${E(type)} ✗</span>`;
+    }
+
+    const statuses = matching.map(d =>
+      E(d.status || 'Pending')
+    );
+
+    return `<span><b>${E(type)}</b> ${statuses.join(', ')}</span>`;
+  }).join(' · ');
+};
+
+const documentCount = id =>
+  vehicleDocuments(id).length;
+
+const docStatus = id => {
+  const docs = vehicleDocuments(id);
+
+  if (!docs.length) return 'No documents';
+
+  const pending = docs.filter(d =>
+    ['Pending','Pending Verification'].includes(d.status)
+  ).length;
+
+  const rejected = docs.filter(d =>
+    ['Rejected','Documents Rejected'].includes(d.status)
+  ).length;
+
+  if (rejected) return rejected + ' rejected';
+  if (pending) return pending + ' pending';
+
+  return 'Uploaded';
+};
+
+/* =========================================================
+   REQUEST WORKFLOW ACTIONS
+========================================================= */
+
+const requestActions = r => {
+
+  if (r.st === 'Submitted') {
+    return btn('Start review', 'reviewRequest', r.id, 'p');
+  }
+
+  if (r.st === 'Under Review') {
+    return `
+      ${input('quote-' + r.id, '₹ quotation')}
+      <button class="b p"
+        onclick="act('sendQuote',${r.id},Number(document.getElementById('quote-${r.id}').value))">
+        Send quotation
+      </button>`;
+  }
+
+  if (r.st === 'Quotation Sent') {
+    return '<small>Waiting for client response.</small>';
+  }
+
+  if (r.st === 'Accepted') {
+    return btn('Confirm booking', 'confirmBooking', r.id, 'p');
+  }
+
+  if (r.st === 'Confirmed') {
+    const available = D.veh.filter(v =>
+      v.st === 'Available' &&
+      v.cat === r.cat
+    );
+
+    if (!available.length) {
+      return '<small>No matching available vehicle.</small>';
+    }
+
+    return `
+      <select id="vehicle-${r.id}">
+        ${available.map(v => `
+          <option value="${v.id}">
+            ${E(v.reg)}
+          </option>
+        `).join('')}
+      </select>
+      <button class="b p"
+        onclick="act('assignVehicle',${r.id})">
+        Assign vehicle
+      </button>`;
+  }
+
+  if (r.st === 'Vehicle Assigned') {
+    return '<small>Vehicle assigned to fleet partner.</small>';
+  }
+
+  return '-';
+};
+
+/* =========================================================
+   DATABASE ACTIONS
+========================================================= */
+
+Object.assign(H, {
+
+  reviewRequest: async id => {
+    await DH.rpc('admin_review_request', {
+      p_id: Number(id)
+    });
+
+    await DH.refresh();
+
+    return 'Request moved to Under Review.';
+  },
+
+  sendQuote: async (id, amount) => {
+    const quote = Number(amount);
+
+    if (!Number.isFinite(quote) || quote <= 0) {
+      return 'Enter a valid quotation amount.';
+    }
+
+    await DH.rpc('admin_send_quote', {
+      p_id: Number(id),
+      p_amount: quote
+    });
+
+    await DH.refresh();
+
+    return 'Quotation sent to the client.';
+  },
+
+  confirmBooking: async id => {
+    await DH.rpc('admin_confirm_booking', {
+      p_id: Number(id)
+    });
+
+    await DH.refresh();
+
+    return 'Booking confirmed. Assign a matching vehicle.';
+  },
+
+  vok: async id => {
+    await DH.rpc('verify_vehicle', {
+      p_id: Number(id)
+    });
+
+    await DH.refresh();
+
+    return 'Vehicle verification completed.';
+  },
+
+  vno: async id => {
+    const reason = prompt('Enter the reason for rejection:');
+
+    if (!reason || !reason.trim()) {
+      return 'Rejection cancelled. A reason is required.';
+    }
+
+    await DH.rpc('reject_vehicle', {
+      p_id: Number(id),
+      p_reason: reason.trim()
+    });
+
+    await DH.refresh();
+
+    return 'Vehicle rejected. Partner can review the reason.';
+  },
+
+  sag: async (id, amount) => {
+    const rent = Number(amount);
+
+    if (!Number.isFinite(rent) || rent <= 0) {
+      return 'Enter a valid monthly rental amount.';
+    }
+
+    await DH.rpc('send_agreement', {
+      p_id: Number(id),
+      p_rent: rent
+    });
+
+    await DH.refresh();
+
+    return 'Rental agreement sent to the partner.';
+  },
+
+  assignVehicle: async id => {
+    const select = document.getElementById('vehicle-' + id);
+
+    if (!select || !select.value) {
+      return 'Select a vehicle first.';
+    }
+
+    await DH.rpc('assign_vehicle', {
+      p_req: Number(id),
+      p_veh: Number(select.value)
+    });
+
+    await DH.refresh();
+
+    return 'Vehicle assigned successfully.';
+  },
+
+  vp: async id => {
+    await DH.rpc('verify_subscription_payment', {
+      p_id: Number(id)
+    });
+
+    await DH.refresh();
+
+    return 'Subscription payment verified.';
+  },
+
+  rp2: async (id, reason) => {
+    if (!reason || !reason.trim()) {
+      return 'Enter a rejection reason.';
+    }
+
+    await DH.rpc('reject_subscription_payment', {
+      p_id: Number(id),
+      p_reason: reason.trim()
+    });
+
+    await DH.refresh();
+
+    return 'Subscription payment rejected.';
+  },
+
+  terms: async (id, km, fee) => {
+    if (Number(km) <= 0 || Number(fee) <= 0) {
+      return 'Enter a valid KM pool and monthly fee.';
+    }
+
+    await DH.rpc('set_enterprise_terms', {
+      p_id: Number(id),
+      p_km_pool: Number(km),
+      p_fee: Number(fee)
+    });
+
+    await DH.refresh();
+
+    return 'Enterprise subscription terms updated.';
+  },
+
+  paid: async id => {
+    await DH.rpc('admin_mark_invoice_paid', {
+      p_id: Number(id)
+    });
+
+    await DH.refresh();
+
+    return 'Invoice marked as paid.';
+  },
+
+  res: async (id, reply) => {
+    if (!reply || !reply.trim()) {
+      return 'Enter a reply before resolving the ticket.';
+    }
+
+    await DH.rpc('admin_reply_ticket', {
+      p_id: Number(id),
+      p_reply: reply.trim(),
+      p_resolved: true
+    });
+
+    await DH.refresh();
+
+    return 'Support ticket resolved.';
+  }
+});
+
+/* =========================================================
+   INPUT HELPER
+========================================================= */
+
+const input = (id, placeholder) =>
+  `<input id="${id}" size="9" placeholder="${placeholder}">`;
+
+/* =========================================================
+   DASHBOARD
+========================================================= */
+
+App({
+  role: 'Admin / Operations',
+  who: 'Operations Team',
+
+  pages: {
+
+    ov: {
+      t: 'Overview and Reports',
+
+      v: () => {
+        const requests = D.req || [];
+        const vehicles = D.veh || [];
+        const subscriptions = D.sub || [];
+
+        return kp([
+          ['Clients', adminClients()],
+          ['Fleet partners', partnerIds().size],
+          ['Vehicles', vehicles.length],
+
+          ['Pending requests', requests.filter(r =>
+            ['Submitted','Under Review'].includes(r.st)
+          ).length],
+
+          ['Active trips', requests.filter(r =>
+            ['Vehicle Assigned','In Transit'].includes(r.st)
+          ).length],
+
+          ['Completed trips', requests.filter(r =>
+            r.st === 'Delivered'
+          ).length],
+
+          ['Pending verifications', vehicles.filter(v =>
+            ['Registered','Pending Verification'].includes(v.st)
+          ).length],
+
+          ['Subscription payments to verify', subscriptions.filter(s =>
+            ['Payment Submitted','Awaiting Verification'].includes(s.st)
+          ).length]
+        ]) +
+
+        `<div class="g3">
+          <div class="c">
+            <b>Requests by status</b>
+            ${bars(cnt(requests,r => r.st),requests.length) ||
+              '<small>No data</small>'}
+          </div>
+
+          <div class="c">
+            <b>Vehicles by status</b>
+            ${bars(cnt(vehicles,v => v.st),vehicles.length) ||
+              '<small>No data</small>'}
+          </div>
+        </div>`;
+      }
+    },
+
+    req: {
+      t: 'Requests, Quotations and Allocation',
+
+      v: () => {
+        return tbl(
+          ['#','Client / route','Requirement','Status','Quotation','Action'],
+
+          D.req.map(r => [
+            r.id,
+
+            `<b>${E(r.client)}</b>
+             <small>${E(r.from)} → ${E(r.to)}</small>`,
+
+            `${E(r.cat)}
+             <small>${E(r.cargo)} · ${E(r.date)}</small>`,
+
+            bd(r.st),
+
+            r.amt ? inr(r.amt) : '-',
+
+            requestActions(r) +
+            (r.st === 'In Transit' || r.loc
+              ? btn('Track','trk',r.id,'p')
+              : '')
+          ]),
+
+          'No client requests found.'
+        );
+      }
+    },
+
+    veh: {
+      t: 'Fleet Partners and Vehicle Verification',
+
+      v: () => {
+        return tbl(
+          ['Vehicle','Partner','Status','Documents','Action'],
+
+          D.veh.map(v => {
+            const owner = v.owner || 'Partner account';
+
+            let actions = '';
+
+            if (['Registered','Pending Verification'].includes(v.st)) {
+              actions =
+                btn('Approve','vok',v.id,'p') +
+                btn('Reject','vno',v.id,'x');
+            }
+
+            else if (v.st === 'Verified') {
+              actions =
+                input('rent-' + v.id,'₹ rent/month') +
+                `<button class="b p"
+                  onclick="act('sag',${v.id},Number(document.getElementById('rent-${v.id}').value))">
+                  Send agreement
+                </button>`;
+            }
+
+            else if (v.rent) {
+              actions = `<small>Rental: ${inr(v.rent)} / month</small>`;
+            }
+
+            return [
+              `<b>${E(v.reg)}</b>
+               <small>${E(v.cat)} · ${E(v.cap)}</small>`,
+
+              E(owner),
+
+              bd(v.st),
+
+              `<small>${vehicleDocumentSummary(v.id)}</small>
+               <small>${documentCount(v.id)} uploaded document records · ${docStatus(v.id)}</small>`,
+
+              actions || '-'
+            ];
+          }),
+
+          'No fleet vehicles found.'
+        );
+      }
+    },
+
+    sub: {
+      t: 'Fleet Subscriptions and Payments',
+
+      v: () => {
+        return tbl(
+          ['Client','Plan / amount','Payment details','Status','Action'],
+
+          D.sub.map(s => {
+            let actions = '-';
+
+            if (['Payment Submitted','Awaiting Verification'].includes(s.st)) {
+              actions =
+                btn('Verify payment','vp',s.id,'p') +
+                input('reason-' + s.id,'Rejection reason') +
+                `<button class="b x"
+                  onclick="act('rp2',${s.id},document.getElementById('reason-${s.id}').value)">
+                  Reject
+                </button>`;
+            }
+
+            else if (s.st === 'Enquiry Submitted') {
+              actions =
+                input('km-' + s.id,'KM pool') +
+                input('fee-' + s.id,'₹ fee') +
+                `<button class="b p"
+                  onclick="act('terms',${s.id},document.getElementById('km-${s.id}').value,document.getElementById('fee-${s.id}').value)">
+                  Set terms
+                </button>`;
+            }
+
+            return [
+              E(s.client),
+
+              `${E(s.plan)}
+               <small>${E(s.km || 0)} km pool</small>
+               <small>${inr(s.fee || 0)}</small>`,
+
+              `Txn: ${E(s.txn || '-')}
+               <small>${E(s.paidOn || '')}</small>
+               <small>Proof: ${s.shot ? 'Uploaded' : (s.proof_path ? 'Uploaded' : 'Not available')}</small>`,
+
+              bd(s.st) +
+              (s.why ? `<small>${E(s.why)}</small>` : ''),
+
+              actions
+            ];
+          }),
+
+          'No subscription records found.'
+        );
+      }
+    },
+
+    bill: {
+      t: 'Billing and Partner Rentals',
+
+      v: () => {
+        const invoices = tbl(
+          ['Client','Reference','Type','Amount','GST','Total','Status'],
+
+          D.inv.map(i => [
+            E(i.client),
+            E(i.ref),
+            E(i.type),
+            inr(i.amt),
+            i.gst ? inr(i.gst) : '-',
+            inr(i.amt + (i.gst || 0)),
+
+            i.st === 'Paid'
+              ? bd('Paid')
+              : bd(i.st) + btn('Mark paid','paid',i.id)
+          ]),
+
+          'No invoices found.'
+        );
+
+        const rentals = tbl(
+          ['Vehicle','Partner','Rental','Payment status'],
+
+          D.veh.filter(v => v.rent).map(v => [
+            E(v.reg),
+            E(v.owner || 'Partner account'),
+            inr(v.rent),
+            bd('Rental record')
+          ]),
+
+          'No vehicle rental agreements found.'
+        );
+
+        return `
+          <h2>Client invoices</h2>
+          <p><small>Transport and subscription invoices are displayed separately.</small></p>
+          ${invoices}
+
+          <h2>Fleet partner rentals</h2>
+          ${rentals}
+
+          <h2>Rental payment records</h2>
+          ${tbl(
+            ['Vehicle ID','Period','Amount','Status'],
+            (D.rentals || []).map(r => [
+              r.vehicle_id,
+              E(r.period),
+              inr(r.amount),
+              bd(r.status)
+            ]),
+            'No rental payment records found.'
+          )}
+        `;
+      }
+    },
+
+    tk: {
+      t: 'Reports and Support',
+
+      v: () => {
+        return tbl(
+          ['From','Subject','Message','Status','Reply'],
+
+          D.tk.map(t => [
+            E(t.who || t.user_id),
+            E(t.subject),
+            E(t.msg),
+            bd(t.st),
+
+            t.st === 'Open'
+              ? input('reply-' + t.id,'Enter reply') +
+                `<button class="b p"
+                  onclick="act('res',${t.id},document.getElementById('reply-${t.id}').value)">
+                  Reply and resolve
+                </button>`
+              : E(t.re || t.reply || '-')
+          ]),
+
+          'No support requests found.'
+        );
+      }
+    }
+
+  }
+});
+</script>
+
+</body>
+</html>
