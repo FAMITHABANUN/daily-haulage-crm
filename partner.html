@@ -292,9 +292,9 @@ H.tk = async form => {
 };
 
 const vehicleRows = () => mv().map(vehicle => {
-  const vehicleDocuments = D.docs.filter(d =>
-    Number(d.vehicle_id) === Number(vehicle.id)
-  );
+  const vehicleDocuments = D.docs
+    .filter(d => Number(d.vehicle_id) === Number(vehicle.id))
+    .sort((a, b) => Number(b.id) - Number(a.id));
 
   const actions = vehicle.st === 'Agreement Pending'
     ? `<small>Rental: ${inr(vehicle.rent)} / month</small>
@@ -310,13 +310,22 @@ const vehicleRows = () => mv().map(vehicle => {
   const documentCells = DOCS.map(type => {
     const doc = vehicleDocuments.find(d => d.doc_type === type);
 
-    if (!doc) return documentForm(vehicle.id,type);
+    if (!doc) {
+      return documentForm(vehicle.id, type);
+    }
+
+    const status = String(doc.status || '').toLowerCase();
+    const canReplace = ['pending', 'rejected'].includes(status);
 
     return `
-      <div>
+      <div style="margin-bottom:12px">
         <b>${E(type)}</b>
         ${bd(doc.status)}
         ${doc.note ? '<small>' + E(doc.note) + '</small>' : ''}
+        ${canReplace
+          ? `<small>Upload a replacement document if needed.</small>
+             ${documentForm(vehicle.id, type)}`
+          : ''}
       </div>`;
   }).join('');
 
