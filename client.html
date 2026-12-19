@@ -11,7 +11,7 @@
 <body style="--ac:#1c5fa6">
 <header>
   <button id="mb" aria-label="Menu">☰</button>
-  <b>Daily Haulage</b>
+  <img class="logo" src="assets/logo-wide.png" alt="Daily Haulage">
   <span class="role"></span>
   <span id="who"></span>
 </header>
@@ -26,14 +26,19 @@
 
 <div id="toast"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+<script src="assets/vendor/supabase.js"></script>
 <script src="config.js"></script>
 <script src="assets/core.js"></script>
+<script src="assets/billing.js"></script>
 
 <script>
 let SEL = null;
 
 const mine = () => D.req;
+
+const quoteOf = requestId =>
+  (D.quotes || []).find(q => q.request_id === requestId &&
+    ['Sent','Accepted'].includes(q.status));
 
 const planCard = a => {
   const remaining = a.km - a.used;
@@ -356,7 +361,7 @@ App({
             ${inp('to','Delivery location','text','required')}
 
             <label>Vehicle category
-              <select name="cat" required>${opt(CATS)}</select>
+              <select name="cat" required><option value="">Select vehicle type</option>${catOptions()}</select>
             </label>
 
             ${inp('cargo','Cargo details','text','required')}
@@ -380,6 +385,7 @@ App({
             bd(r.st),
             r.amt ? inr(r.amt) : '-',
             r.veh ? 'Vehicle #' + r.veh : '-',
+            (quoteOf(r.id) ? btn('Quotation PDF','printQuote',quoteOf(r.id).id) : '') +
             (r.st === 'Quotation Sent'
               ? btn('Accept','acc',r.id,'p') + btn('Reject','rej',r.id,'x')
               : '') +
@@ -420,14 +426,14 @@ App({
             'No subscriptions yet.'
           ) +
 
-          '<h2>Vehicle categories and indicative rates</h2>' +
+          '<h2>Vehicle types and indicative rates</h2>' +
           tbl(
-            ['Vehicle category','Indicative rate'],
-            CATS.map(category => [
-              E(category),
-              RATES[category]
-                ? inr(RATES[category]) + '/KM'
-                : 'Contact operations'
+            ['Vehicle type', 'Typical capacity', 'Indicative rate', 'Minimum per trip (' + minTripKm() + ' km)'],
+            CAT_ROWS.map(row => [
+              E(row.name) + (row.group ? '<small>' + E(row.group) + '</small>' : ''),
+              E(row.capacity || '-'),
+              row.rate ? inr(row.rate) + '/KM' : 'On request',
+              row.rate ? inr(row.min != null ? row.min : row.rate * minTripKm()) : '-'
             ])
           ) +
 
@@ -438,14 +444,16 @@ App({
     inv: {
       t: 'Invoices and Payments',
       v: () => tbl(
-        ['Reference','Type','Amount','GST','Total','Status'],
+        ['Invoice','Type','Amount','GST','Total','Due','Status',''],
         D.inv.map(invoice => [
-          E(invoice.ref),
+          '<b>' + E(invoice.inv_no || '-') + '</b><small>' + E(invoice.ref) + '</small>',
           E(invoice.type),
           inr(invoice.amt),
           inr(invoice.gst),
           inr(invoice.total || invoice.amt + invoice.gst),
-          bd(invoice.st)
+          E(invoice.due || '-'),
+          bd(invoice.st),
+          btn('Print','printInvoice',invoice.id)
         ]),
         'Invoices appear after delivery or subscription activation.'
       )

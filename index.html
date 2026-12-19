@@ -8,8 +8,8 @@
 <meta name="theme-color" content="#1b2430">
 
 <!-- Daily Haulage browser tab icon -->
-<link rel="icon" type="image/jpeg" href="assets/logo.jpeg">
-<link rel="shortcut icon" href="assets/logo.jpeg" type="image/jpeg">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/favicon.png">
 
 <style>
 :root{
@@ -51,6 +51,7 @@ aside{
  width:38px;height:38px;object-fit:contain;flex:none;
  display:block;border-radius:4px;background:#fff;padding:2px;
 }
+.brand img.wide{width:150px;height:auto;padding:4px 8px;border-radius:6px}
 .brand small,#who small{
  display:block;font-weight:400;color:#9aa4b0;font-size:12px;
 }
@@ -271,9 +272,9 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 <body>
 <div id="login" hidden>
 <form id="lf">
-<div class="brand">
-<img src="assets/logo.jpeg" alt="Daily Haulage Logo">
-<div><h1>Daily Haulage</h1><p class="sub" style="margin:0">Sign in to the CRM</p></div>
+<div class="brand" style="flex-direction:column;align-items:flex-start;gap:8px">
+<img class="wide" style="width:190px" src="assets/logo-wide.png" alt="Daily Haulage">
+<p class="sub" style="margin:0">Sign in to Daily Haulage</p>
 </div>
 <label>Username or email<input name="u" required autocomplete="username" autofocus></label>
 <label>Password<input name="p" type="password" required autocomplete="current-password"></label>
@@ -284,9 +285,9 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 
 <div id="app" hidden>
 <aside>
-<div class="brand">
-<img src="assets/logo.jpeg" alt="Daily Haulage Logo">
-<div>Daily Haulage<small>Customer acquisition CRM</small></div>
+<div class="brand" style="flex-direction:column;align-items:flex-start;gap:6px">
+<img class="wide" src="assets/logo-wide.png" alt="Daily Haulage">
+<small>Customer acquisition CRM</small>
 </div>
 <div id="nav" style="display:contents"></div>
 <div class="sp"></div>
@@ -299,7 +300,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 
 <dialog id="dlg"><form id="frm"></form></dialog>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="assets/vendor/supabase.js"></script>
 <script src="config.js"></script>
 <script>
 const C=window.CRM_CONFIG||{};
@@ -307,19 +308,22 @@ const STAT=["New Lead","Contacted","Interested","Requirement Received","Quotatio
 const SRC=["Website","Google Maps","IndiaMART","LinkedIn","Referral","Social Media","Telecalling"];
 const DOM="@dailyhaulage.local";
 const $=s=>document.querySelector(s);
-const today=()=>new Date().toISOString().slice(0,10);
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 const addd=n=>{const d=new Date();d.setDate(d.getDate()+n);return d.toISOString().slice(0,10)};
 const E=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const inr=n=>"₹"+Number(n||0).toLocaleString("en-IN");
 const won=l=>["Booking Confirmed","Completed"].includes(l.status);
-const open=l=>!["Completed","Lost","Do Not Contact","Postponed"].includes(l.status);
+const isOpen=l=>!["Completed","Lost","Do Not Contact","Postponed"].includes(l.status);
 const cls=s=>["Booking Confirmed","Completed"].includes(s)?"s-won":["Lost","Do Not Contact"].includes(s)?"s-lost":"s-mid";
 let sb,S={me:null,users:[],leads:[],tasks:[],logs:[]},view="dash",q="",fs="",fi="";
 const isA=()=>S.me.role==="admin";
 const nm=id=>(S.users.find(u=>u.id==id)||{}).name||"Unassigned";
 const un=u=>String(u.email||"").replace(DOM,"");
-const act=()=>S.users.filter(u=>u.active);
-const team=()=>S.users.filter(u=>u.role!=="admin"&&u.active);
+const STAFF=["admin","manager","team_lead","tele_caller","intern"];
+const HOME={manager:"manager.html",team_lead:"teamlead.html",tele_caller:"telecaller.html",intern:"telecaller.html",ops:"admin.html",client:"client.html",partner:"partner.html"};
+const ROLE_LABEL={admin:"Admin",manager:"Manager",team_lead:"Team Lead",tele_caller:"Tele Caller",intern:"Intern",ops:"Operations",client:"Client",partner:"Fleet Partner"};
+const act=()=>S.users.filter(u=>u.active&&STAFF.includes(u.role));
+const team=()=>S.users.filter(u=>u.role!=="admin"&&u.active&&STAFF.includes(u.role));
 const run=async p=>{const{data,error}=await p;if(error)throw new Error(error.message);return data};
 const clean=o=>{const r={};for(const k in o)r[k]=o[k]===""?null:o[k];return r};
 
@@ -346,15 +350,9 @@ async function boot(){
 
   S.me=me;
 
-  // Route Client users to the Client Dashboard
-  if(me.role==="client"){
-   location.replace("client.html");
-   return;
-  }
-
-  // Route Fleet Partner users to the Fleet Partner Dashboard
-  if(me.role==="partner"){
-   location.replace("partner.html");
+  // Every role except admin has its own dashboard page
+  if(HOME[me.role]){
+   location.replace(HOME[me.role]);
    return;
   }
 
@@ -384,8 +382,9 @@ async function refresh(){
 function nav(){
  const it=[["dash","Dashboard"],["leads","Leads"],...(isA()?[["team","Team"]]:[]),["tasks","Tasks"],["log","Daily log"]];
  $("#nav").innerHTML=it.map(([v,l])=>`<button data-v="${v}" class="${v===view?"on":""}">${l}</button>`).join("");
- $("#nav").querySelectorAll("button").forEach(b=>b.onclick=()=>{view=b.dataset.v;nav();render()});
- $("#who").innerHTML=`<b>${E(S.me.name)}</b><small>${E(S.me.role)}</small>`
+ if(isA())$("#nav").insertAdjacentHTML("beforeend",'<button type="button" onclick="location.href=\'admin.html\'">Logistics dashboard ↗</button>');
+ $("#nav").querySelectorAll("button[data-v]").forEach(b=>b.onclick=()=>{view=b.dataset.v;nav();render()});
+ $("#who").innerHTML=`<b>${E(S.me.name)}</b><small>${E(ROLE_LABEL[S.me.role]||S.me.role)}</small>`
 }
 function render(){({dash:vDash,leads:vLeads,team:vTeam,tasks:vTasks,log:vLog})[view]()}
 
@@ -405,7 +404,7 @@ $("#cpw").onclick=()=>dlg(`<h2>Change password</h2><div class="f"><label class="
 });
 
 function vDash(){
- const L=S.leads,t=today(),late=L.filter(l=>open(l)&&l.next_fu&&l.next_fu<=t).sort((a,b)=>a.next_fu.localeCompare(b.next_fu));
+ const L=S.leads,t=today(),late=L.filter(l=>isOpen(l)&&l.next_fu&&l.next_fu<=t).sort((a,b)=>a.next_fu.localeCompare(b.next_fu));
  const W=L.filter(won),mx=Math.max(1,...STAT.map(s=>L.filter(l=>l.status===s).length)),wk=addd(-6);
  const pend=S.tasks.filter(x=>x.status!=="Done");
  $("#m").innerHTML=`<h1>${isA()?"Dashboard":"My dashboard"}</h1><p class="sub">${new Date().toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</p>
@@ -421,11 +420,11 @@ function vLeads(){
  $("#m").innerHTML=`<h1>Leads</h1><p class="sub">${isA()?"All leads across the team.":"Leads assigned to you."}</p>
  <div class="bar"><button class="btn pri" onclick="editLead()">Add lead</button><input id="q" placeholder="Search company, route, mobile" value="${E(q)}"><select id="fs"><option value="">All statuses</option>${STAT.map(s=>`<option ${s===fs?"selected":""}>${s}</option>`).join("")}</select>${isA()?`<select id="fi"><option value="">All executives</option>${act().map(u=>`<option value="${u.id}" ${u.id===fi?"selected":""}>${E(u.name)}</option>`).join("")}</select>`:""}<button class="btn" id="csv">Export CSV</button></div>
  <div class="wrap"><table><tr><th>Company</th><th>Route and vehicle</th><th>Status</th><th>Owner</th><th>Next follow-up</th><th>Value</th><th></th></tr>
- ${L.length?L.map(l=>`<tr><td><b>${E(l.company)}</b><small>${E(l.contact)} · ${E(l.mobile)}</small></td><td>${E(l.pickup)} to ${E(l.delivery)}<small>${E(l.vehicle)} · ${E(l.cargo)} · ${E(l.freq)}</small></td><td><span class="tag ${cls(l.status)}">${E(l.status)}</span></td><td>${E(nm(l.owner_id))}<small>${E(l.source)}</small></td><td class="${open(l)&&l.next_fu&&l.next_fu<today()?"late":""}">${E(l.next_fu)}</td><td>${inr(l.value)}</td><td><button class="btn sm" onclick="editLead(${l.id})">Edit</button></td></tr>`).join(""):'<tr><td colspan="7" class="empty">No leads match. Add your first lead.</td></tr>'}</table></div>`;
+ ${L.length?L.map(l=>`<tr><td><b>${E(l.company)}</b><small>${E(l.contact)} · ${E(l.mobile)}</small></td><td>${E(l.pickup)} to ${E(l.delivery)}<small>${E(l.vehicle)} · ${E(l.cargo)} · ${E(l.freq)}</small></td><td><span class="tag ${cls(l.status)}">${E(l.status)}</span></td><td>${E(nm(l.owner_id))}<small>${E(l.source)}</small></td><td class="${isOpen(l)&&l.next_fu&&l.next_fu<today()?"late":""}">${E(l.next_fu)}</td><td>${inr(l.value)}</td><td><button class="btn sm" onclick="editLead(${l.id})">Edit</button></td></tr>`).join(""):'<tr><td colspan="7" class="empty">No leads match. Add your first lead.</td></tr>'}</table></div>`;
  $("#q").oninput=e=>{q=e.target.value;vLeads();const x=$("#q");x.focus();x.setSelectionRange(q.length,q.length)};
  $("#fs").onchange=e=>{fs=e.target.value;vLeads()};if($("#fi"))$("#fi").onchange=e=>{fi=e.target.value;vLeads()};
  $("#csv").onclick=()=>{const k=["company","contact","mobile","industry","pickup","delivery","vehicle","cargo","freq","source","status","next_fu","value","remarks"];
-  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([[k.join(","),...L.map(l=>k.map(c=>'"'+String(l[c]??"").replace(/"/g,'""')+'"').join(","))].join("\n")],{type:"text/csv"}));a.download="leads.csv";a.click()}
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([[k.join(","),...L.map(l=>k.map(c=>{let v=String(l[c]??"");if(/^[=+\-@\t\r]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'}).join(","))].join("\n")],{type:"text/csv"}));a.download="leads.csv";a.click()}
 }
 
 function dlg(html,save,del){
@@ -453,9 +452,9 @@ window.editLead=id=>{
 
 function vTeam(){
  const wk=addd(-6);
- $("#m").innerHTML=`<h1>Team</h1><p class="sub">Create a login for every employee and intern. Disabled users cannot sign in but their work is kept.</p><div class="bar"><button class="btn pri" onclick="editUser()">Add user</button></div>
+ $("#m").innerHTML=`<h1>Team</h1><p class="sub">Create a login for every team member, client and partner. Disabled users cannot sign in but their work is kept.</p><div class="bar"><button class="btn pri" onclick="editUser()">Add user</button></div>
  <div class="wrap"><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Leads</th><th>Booked</th><th>Calls (7d)</th><th>Status</th><th></th></tr>
- ${S.users.map(u=>`<tr><td><b>${E(u.name)}</b><small>${E(u.phone)}</small></td><td>${E(un(u))}</td><td>${E(u.role)}</td><td>${S.leads.filter(l=>l.owner_id===u.id).length}</td><td>${S.leads.filter(l=>l.owner_id===u.id&&won(l)).length}</td><td>${S.logs.filter(x=>x.user_id===u.id&&x.date>=wk).reduce((a,x)=>a+x.calls,0)} <small>target ${u.target}/day</small></td><td><span class="tag ${u.active?"s-won":"s-lost"}">${u.active?"Active":"Disabled"}</span></td><td><button class="btn sm" onclick="editUser('${u.id}')">Edit</button></td></tr>`).join("")}</table></div>`
+ ${S.users.map(u=>`<tr><td><b>${E(u.name)}</b><small>${E(u.phone)}</small></td><td>${E(un(u))}</td><td>${E(ROLE_LABEL[u.role]||u.role)}${u.reports_to?`<small>reports to ${E(nm(u.reports_to))}</small>`:""}</td><td>${S.leads.filter(l=>l.owner_id===u.id).length}</td><td>${S.leads.filter(l=>l.owner_id===u.id&&won(l)).length}</td><td>${S.logs.filter(x=>x.user_id===u.id&&x.date>=wk).reduce((a,x)=>a+x.calls,0)} <small>target ${u.target}/day</small></td><td><span class="tag ${u.active?"s-won":"s-lost"}">${u.active?"Active":"Disabled"}</span></td><td><button class="btn sm" onclick="editUser('${u.id}')">Edit</button></td></tr>`).join("")}</table></div>`
 }
 async function fn(body){
  const{data,error}=await sb.functions.invoke("manage-user",{body});
@@ -463,10 +462,10 @@ async function fn(body){
  if(data&&data.error)throw new Error(data.error)
 }
 window.editUser=id=>{
- const u=S.users.find(x=>x.id===id)||{name:"",email:"",role:"intern",phone:"",target:15,active:true};
+ const u=S.users.find(x=>x.id===id)||{name:"",email:"",role:"tele_caller",phone:"",target:15,active:true};
  dlg(`<h2>${id?"Edit user":"Add user"}</h2><div class="f">${fld("name","Full name *",u.name,"text","","required")}${fld("username","Username *",un(u),"text","",id?"readonly":"required autocomplete=off")}
  ${fld("password",id?"New password (leave blank to keep)":"Password * (8+ characters)","","text","",(id?"":"required ")+'minlength="8" autocomplete="off"')}
- <label>Role<select name="role">${opt(["intern","employee","admin"],u.role)}</select></label>${fld("phone","Mobile",u.phone,"tel")}${fld("target","Daily call target",u.target,"number")}
+ <label>Role<select name="role">${["tele_caller","team_lead","manager","intern","admin","ops","client","partner"].map(r=>`<option value="${r}" ${r===u.role?"selected":""}>${ROLE_LABEL[r]}</option>`).join("")}</select></label>${fld("phone","Mobile",u.phone,"tel")}${fld("company","Company (clients / partners)",u.company||"")}<label>Reports to<select name="reports_to"><option value="">— none —</option>${S.users.filter(x=>["team_lead","manager","admin"].includes(x.role)&&x.active&&x.id!==u.id).map(x=>`<option value="${x.id}" ${x.id===u.reports_to?"selected":""}>${E(x.name)} (${ROLE_LABEL[x.role]})</option>`).join("")}</select></label>${fld("target","Daily call target",u.target,"number")}
  <label>Status<select name="active"><option value="1">Active</option><option value="0" ${u.active?"":"selected"}>Disabled</option></select></label></div>`,
  v=>{const b={...v,active:v.active==="1"};if(!b.password)delete b.password;
   return id?fn({action:"update",id,...b}):fn({action:"create",...b})})

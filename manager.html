@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daily Haulage | Manager</title>
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+
+<body style="--ac:#5b3fa0">
+<header>
+  <button id="mb" aria-label="Menu">☰</button>
+  <img class="logo" src="assets/logo-wide.png" alt="Daily Haulage">
+  <span class="role"></span>
+  <span id="who"></span>
+</header>
+
+<div class="lay">
+  <aside id="side">
+    <div id="nav"></div>
+    <a href="billing.html">Billing desk ↗</a>
+    <a href="index.html" onclick="DH.signOut();return false">← Sign out</a>
+  </aside>
+  <main id="m">Connecting to Daily Haulage CRM...</main>
+</div>
+
+<div id="toast"></div>
+
+<script src="assets/vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script src="assets/core.js"></script>
+<script src="assets/crm.js"></script>
+<script>
+/* Manager: full CRM oversight plus a read-only logistics snapshot.
+   Billing (quotations and invoices) lives in billing.html. */
+
+const opsSnapshot = () => {
+  const req = D.req || [];
+  const open = (D.inv || []).filter(i => !/^paid$/i.test(i.st));
+
+  return kp([
+    ['Pending requests', req.filter(r => ['Submitted','Under Review','Quotation Sent'].includes(r.st)).length],
+    ['Confirmed bookings', req.filter(r => ['Accepted','Confirmed','Vehicle Assigned'].includes(r.st)).length],
+    ['Trips in transit', req.filter(r => r.st === 'In Transit').length],
+    ['Delivered', req.filter(r => r.st === 'Delivered').length],
+    ['Unpaid invoices', open.length],
+    ['Vehicles awaiting verification', (D.veh || []).filter(v =>
+      ['Registered','Pending Verification'].includes(v.st)).length]
+  ]) +
+  '<h2>Recent requests</h2>' +
+  tbl(['#','Client / route','Requirement','Status','Quotation'],
+    req.slice(0, 25).map(r => [
+      r.id,
+      `<b>${E(r.client)}</b><small>${E(r.from)} → ${E(r.to)}</small>`,
+      `${E(r.cat)}<small>${E(r.cargo)} · ${E(r.date)}</small>`,
+      bd(r.st),
+      r.amt ? inr(r.amt) : '-'
+    ]),
+    'No transport requests yet.') +
+  '<small>Read-only view. Quotations are prepared in the <a href="billing.html#quotes">Billing desk</a>.</small>';
+};
+
+App({
+  role: 'Manager',
+  title: 'Manager Dashboard',
+  support: false,
+  pages: {
+    ...CRM.pages(['ov', 'leads', 'team', 'tasks', 'log']),
+    ops: { t: 'Logistics Snapshot', v: opsSnapshot }
+  }
+});
+</script>
+</body>
+</html>

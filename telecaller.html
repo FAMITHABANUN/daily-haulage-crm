@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daily Haulage | Tele Caller</title>
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+
+<body style="--ac:#3b7d2e">
+<header>
+  <button id="mb" aria-label="Menu">☰</button>
+  <img class="logo" src="assets/logo-wide.png" alt="Daily Haulage">
+  <span class="role"></span>
+  <span id="who"></span>
+</header>
+
+<div class="lay">
+  <aside id="side">
+    <div id="nav"></div>
+    <a href="index.html" onclick="DH.signOut();return false">← Sign out</a>
+  </aside>
+  <main id="m">Connecting to Daily Haulage CRM...</main>
+</div>
+
+<div id="toast"></div>
+
+<script src="assets/vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script src="assets/core.js"></script>
+<script src="assets/crm.js"></script>
+<script>
+/* Tele Caller (and Intern): own leads, follow-ups, tasks and daily log. */
+App({
+  role: 'Tele Caller',
+  title: 'Tele Caller Dashboard',
+  support: false,
+  pages: CRM.pages(['ov', 'leads', 'tasks', 'log'])
+});
+</script>
+</body>
+</html>

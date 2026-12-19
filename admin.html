@@ -12,7 +12,7 @@
 
 <header>
   <button id="mb" aria-label="Menu">☰</button>
-  <b>Daily Haulage</b>
+  <img class="logo" src="assets/logo-wide.png" alt="Daily Haulage">
   <span class="role"></span>
   <span id="who"></span>
 </header>
@@ -20,6 +20,7 @@
 <div class="lay">
   <aside id="side">
     <div id="nav"></div>
+    <a href="billing.html">Billing desk ↗</a>
     <a href="index.html">← All dashboards</a>
   </aside>
   <main id="m">Connecting to Daily Haulage CRM...</main>
@@ -27,7 +28,7 @@
 
 <div id="toast"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+<script src="assets/vendor/supabase.js"></script>
 <script src="config.js"></script>
 <script src="assets/core.js"></script>
 
@@ -47,6 +48,14 @@ const adminClients = () => {
   ].filter(Boolean));
 
   return ids.size;
+};
+
+const roleCount = (role, fallback) => {
+  const n = (D.profiles || []).filter(p =>
+    p.role === role && p.active !== false
+  ).length;
+
+  return n || fallback();
 };
 
 const partnerIds = () => new Set(
@@ -110,15 +119,13 @@ const requestActions = r => {
 
   if (r.st === 'Under Review') {
     return `
-      ${input('quote-' + r.id, '₹ quotation')}
-      <button class="b p"
-        onclick="act('sendQuote',${r.id},Number(document.getElementById('quote-${r.id}').value))">
-        Send quotation
-      </button>`;
+      <a class="b p" href="billing.html#quotes">Prepare quotation</a>
+      ${btn('Close request', 'closeReq', r.id, 'x')}`;
   }
 
   if (r.st === 'Quotation Sent') {
-    return '<small>Waiting for client response.</small>';
+    return '<small>Waiting for client response.</small>' +
+      btn('Close request', 'closeReq', r.id, 'x');
   }
 
   if (r.st === 'Accepted') {
@@ -151,6 +158,17 @@ const requestActions = r => {
 
   if (r.st === 'Vehicle Assigned') {
     return '<small>Vehicle assigned to fleet partner.</small>';
+  }
+
+  if (r.st === 'Delivered') {
+    return r.pod_path ? btn('View POD', 'viewPod', r.id) : '-';
+  }
+
+  if (/Reject/i.test(r.st)) {
+    return `
+      <small>Client rejected the quotation.</small>
+      <a class="b p" href="billing.html#quotes">Revise quotation</a>
+      ${btn('Close request', 'closeReq', r.id, 'x')}`;
   }
 
   return '-';
@@ -197,6 +215,80 @@ Object.assign(H, {
     await DH.refresh();
 
     return 'Booking confirmed. Assign a matching vehicle.';
+  },
+
+  remap: async (oldName, newName) => {
+    if (!oldName || !newName) {
+      return 'Choose both categories.';
+    }
+
+    const moved = await DH.rpc('admin_remap_category', {
+      p_old: oldName,
+      p_new: newName
+    });
+
+    await DH.refresh();
+
+    return 'Moved ' + (Number(moved) || 0) + ' records to ' + newName + '.';
+  },
+
+  requote: async (id, amount) => {
+    const quote = Number(amount);
+
+    if (!Number.isFinite(quote) || quote <= 0) {
+      return 'Enter a valid quotation amount.';
+    }
+
+    await DH.rpc('admin_requote_request', {
+      p_id: Number(id),
+      p_amount: quote
+    });
+
+    await DH.refresh();
+
+    return 'Revised quotation sent to the client.';
+  },
+
+  closeReq: async id => {
+    const reason = prompt('Reason for closing this request:');
+
+    if (!reason || !reason.trim()) {
+      return 'Request not closed. A reason is required.';
+    }
+
+    await DH.rpc('admin_close_request', {
+      p_id: Number(id),
+      p_reason: reason.trim()
+    });
+
+    await DH.refresh();
+
+    return 'Request closed.';
+  },
+
+  rentalAdd: async (vehicleId, period, amount) => {
+    const value = Number(amount);
+
+    if (!vehicleId || !period || !Number.isFinite(value) || value <= 0) {
+      return 'Choose a vehicle, month and valid amount.';
+    }
+
+    await DH.rpc('admin_create_rental_payment', {
+      p_veh: Number(vehicleId),
+      p_period: period,
+      p_amount: value
+    });
+
+    await DH.refresh();
+
+    return 'Rental payment record created.';
+  },
+
+  rentalPaid: async id => {
+    await DH.rpc('admin_mark_rental_paid', { p_id: Number(id) });
+    await DH.refresh();
+
+    return 'Rental marked as paid.';
   },
 
   vok: async id => {
@@ -332,6 +424,70 @@ Object.assign(H, {
    INPUT HELPER
 ========================================================= */
 
+/* Requests and vehicles saved with an older category name can be moved
+   to the new vehicle catalog, so matching and assignment keep working. */
+const legacyCategoryTool = () => {
+  const used = new Set([
+    ...D.req.map(r => r.cat),
+    ...D.veh.map(v => v.cat)
+  ].filter(Boolean));
+
+  const old = [...used].filter(name => !CATS.includes(name));
+
+  if (!old.length) return '';
+
+  return `
+    <div class="c" style="margin-bottom:14px">
+      <b>Older vehicle categories in use</b>
+      <small>These names are not in the new vehicle catalog, so they will not match new requests. Move them to a catalog type.</small>
+      <div class="fm" style="margin-top:8px">
+        <label>Old category
+          <select id="remap-old">${old.map(n => `<option>${E(n)}</option>`).join('')}</select>
+        </label>
+        <label>Move to
+          <select id="remap-new">${catOptions()}</select>
+        </label>
+        <button class="b p"
+          onclick="act('remap',document.getElementById('remap-old').value,document.getElementById('remap-new').value)">
+          Move requests and vehicles
+        </button>
+      </div>
+    </div>`;
+};
+
+const rentalForm = () => {
+  const rented = D.veh.filter(v => v.rent);
+
+  if (!rented.length) return '';
+
+  return `
+    <div class="c" style="margin-bottom:12px">
+      <b>Create rental payment record</b>
+      <div class="fm" style="margin-top:8px">
+        <label>Vehicle
+          <select id="rent-veh">
+            ${rented.map(v =>
+              `<option value="${v.id}">${E(v.reg)} · ${inr(v.rent)}</option>`
+            ).join('')}
+          </select>
+        </label>
+        <label>Month
+          <input id="rent-period" type="month" value="${today().slice(0, 7)}">
+        </label>
+        <label>Amount (₹)
+          <input id="rent-amt" type="number" min="1" value="${rented[0].rent}">
+        </label>
+        <button class="b p"
+          onclick="act('rentalAdd',
+            document.getElementById('rent-veh').value,
+            document.getElementById('rent-period').value,
+            document.getElementById('rent-amt').value)">
+          Create record
+        </button>
+      </div>
+    </div>`;
+};
+
 const input = (id, placeholder) =>
   `<input id="${id}" size="9" placeholder="${placeholder}">`;
 
@@ -354,8 +510,8 @@ App({
         const subscriptions = D.sub || [];
 
         return kp([
-          ['Clients', adminClients()],
-          ['Fleet partners', partnerIds().size],
+          ['Clients', roleCount('client', adminClients)],
+          ['Fleet partners', roleCount('partner', () => partnerIds().size)],
           ['Vehicles', vehicles.length],
 
           ['Pending requests', requests.filter(r =>
@@ -399,7 +555,7 @@ App({
       t: 'Requests, Quotations and Allocation',
 
       v: () => {
-        return tbl(
+        return trkPanel() + tbl(
           ['#','Client / route','Requirement','Status','Quotation','Action'],
 
           D.req.map(r => [
@@ -430,7 +586,7 @@ App({
       t: 'Fleet Partners and Vehicle Verification',
 
       v: () => {
-        return tbl(
+        return legacyCategoryTool() + tbl(
           ['Vehicle','Partner','Status','Documents','Action'],
 
           D.veh.map(v => {
@@ -466,7 +622,10 @@ App({
               bd(v.st),
 
               `<small>${vehicleDocumentSummary(v.id)}</small>
-               <small>${documentCount(v.id)} uploaded document records · ${docStatus(v.id)}</small>`,
+               <small>${documentCount(v.id)} uploaded document records · ${docStatus(v.id)}</small>` +
+              vehicleDocuments(v.id).map(d =>
+                btn('View ' + E(d.doc_type), 'viewDoc', d.id)
+              ).join(''),
 
               actions || '-'
             ];
@@ -516,7 +675,8 @@ App({
 
               `Txn: ${E(s.txn || '-')}
                <small>${E(s.paidOn || '')}</small>
-               <small>Proof: ${s.shot ? 'Uploaded' : (s.proof_path ? 'Uploaded' : 'Not available')}</small>`,
+               <small>Proof: ${s.shot ? 'Uploaded' : 'Not available'}</small>` +
+              (s.shot ? btn('View proof', 'viewProof', s.id) : ''),
 
               bd(s.st) +
               (s.why ? `<small>${E(s.why)}</small>` : ''),
@@ -543,7 +703,7 @@ App({
             E(i.type),
             inr(i.amt),
             i.gst ? inr(i.gst) : '-',
-            inr(i.amt + (i.gst || 0)),
+            inr(i.total || (i.amt + (i.gst || 0))),
 
             i.st === 'Paid'
               ? bd('Paid')
@@ -575,14 +735,22 @@ App({
           ${rentals}
 
           <h2>Rental payment records</h2>
+          ${rentalForm()}
           ${tbl(
-            ['Vehicle ID','Period','Amount','Status'],
-            (D.rentals || []).map(r => [
-              r.vehicle_id,
-              E(r.period),
-              inr(r.amount),
-              bd(r.status)
-            ]),
+            ['Vehicle','Period','Amount','Status','Action'],
+            (D.rentals || []).map(r => {
+              const v = fr(D.veh, r.vehicle_id);
+
+              return [
+                v ? E(v.reg) : 'Vehicle #' + E(r.vehicle_id),
+                E(r.period),
+                inr(r.amount),
+                bd(r.status),
+                /^paid$/i.test(r.status)
+                  ? '-'
+                  : btn('Mark paid', 'rentalPaid', r.id, 'p')
+              ];
+            }),
             'No rental payment records found.'
           )}
         `;

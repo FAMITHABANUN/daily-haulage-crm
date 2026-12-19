@@ -11,7 +11,7 @@
 <body style="--ac:#b5620a">
 <header>
   <button id="mb" aria-label="Menu">☰</button>
-  <b>Daily Haulage</b>
+  <img class="logo" src="assets/logo-wide.png" alt="Daily Haulage">
   <span class="role"></span>
   <span id="who"></span>
 </header>
@@ -26,12 +26,41 @@
 
 <div id="toast"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+<script src="assets/vendor/supabase.js"></script>
 <script src="config.js"></script>
 <script src="assets/core.js"></script>
 
 <script>
 window.W = window.W || {};
+
+/* Keep the screen awake while sharing GPS; phones stop location updates
+   when the page is backgrounded or the screen sleeps. */
+let wakeLock = null;
+
+async function holdWake() {
+  try {
+    if ('wakeLock' in navigator && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch (error) {
+    console.warn('Wake lock unavailable:', error);
+  }
+}
+
+function releaseWake() {
+  if (wakeLock && Object.keys(window.W).length === 0) {
+    wakeLock.release().catch(() => {});
+    wakeLock = null;
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' &&
+      Object.keys(window.W).length) {
+    holdWake();
+  }
+});
 
 const mv = () => D.veh;
 
@@ -178,10 +207,12 @@ H.gps = async id => {
   if (window.W[id] != null) {
     navigator.geolocation.clearWatch(window.W[id]);
     delete window.W[id];
+    releaseWake();
     return 'Live location sharing stopped.';
   }
 
   let lastSent = 0;
+  holdWake();
 
   window.W[id] = navigator.geolocation.watchPosition(
     async position => {
@@ -206,6 +237,7 @@ H.gps = async id => {
       if (window.W[id] != null) {
         navigator.geolocation.clearWatch(window.W[id]);
         delete window.W[id];
+        releaseWake();
       }
     },
     {
@@ -252,10 +284,18 @@ H.done = async form => {
     p_km: km
   });
 
-  await DH.rpc('partner_set_pod', {
-    p_req: requestId,
-    p_path: path
-  });
+  try {
+    await DH.rpc('partner_set_pod', {
+      p_req: requestId,
+      p_path: path
+    });
+  } catch (error) {
+    await DH.refresh();
+    throw new Error(
+      'Delivery was recorded, but the proof link could not be saved (' +
+      error.message + '). Contact operations with this trip number.'
+    );
+  }
 
   await DH.refresh();
 
@@ -321,6 +361,7 @@ const vehicleRows = () => mv().map(vehicle => {
       <div style="margin-bottom:12px">
         <b>${E(type)}</b>
         ${bd(doc.status)}
+        ${btn('View', 'viewDoc', doc.id)}
         ${doc.note ? '<small>' + E(doc.note) + '</small>' : ''}
         ${canReplace
           ? `<small>Upload a replacement document if needed.</small>
@@ -428,7 +469,7 @@ App({
           <form class="fm" onsubmit="return sub(event,'addv')">
             ${inp('reg','Registration number','text','required')}
             <label>Category
-              <select name="cat" required>${opt(CATS)}</select>
+              <select name="cat" required><option value="">Select vehicle type</option>${catOptions()}</select>
             </label>
             ${inp('cap','Capacity','text','required')}
             ${inp('model','Model and year','text','required')}

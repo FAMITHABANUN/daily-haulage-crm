@@ -15,8 +15,19 @@ let D = {
   tk: [],
   docs: [],
   rentals: [],
-  locations: []
+  locations: [],
+  profiles: [],
+  leads: [],
+  tasks: [],
+  logs: [],
+  team: [],
+  quotes: [],
+  company: null
 };
+
+/* Modules (crm.js, billing.js) register loaders and realtime tables here */
+const EXTRA_LOADERS = [];
+const EXTRA_TABLES = [];
 
 let sb = null;
 let CURRENT_USER = null;
@@ -24,26 +35,25 @@ let CURRENT_PROFILE = null;
 let PROFILE_BY_ID = new Map();
 let REFRESHING = false;
 let CHANNEL = null;
-let NEXT_ID = 1;
 let TK = null;
 
 let CATS = [];
+let CAT_ROWS = [];          // active vehicle catalog (grouped, with capacity and rates)
+let CAT_LEGACY = [];        // older categories kept only for history
 let RATES = {};
 let PLANS = [];
 
 const GST = 18;
 const gst = f => Math.round(Number(f || 0) * GST) / 100;
 const tot = f => Number(f || 0) + gst(f);
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => {
+  // Local calendar date (toISOString() is UTC and is wrong for India before 5:30 AM)
+  const d = new Date();
+  return d.getFullYear() + '-' +
+    String(d.getMonth() + 1).padStart(2, '0') + '-' +
+    String(d.getDate()).padStart(2, '0');
+};
 const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN');
-
-const BANK = [
-  ['Account name', 'Daily Haulage'],
-  ['Bank', 'Contact Daily Haulage'],
-  ['Account number', 'Not configured'],
-  ['IFSC', 'Not configured'],
-  ['UPI ID', 'Not configured']
-];
 
 const DOCS = ['RC', 'Permit', 'Fitness', 'Insurance'];
 
@@ -57,12 +67,6 @@ const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({
 const fr = (a, i) =>
   (a || []).find(x => String(x.id) === String(i));
 
-const nid = () => NEXT_ID++;
-
-const save = () => {
-  // Supabase is the source of truth.
-};
-
 const activeSub = client =>
   D.sub.find(s => s.st === 'Active');
 
@@ -74,7 +78,7 @@ const bd = s =>
 
 const tbl = (headers, rows, empty = 'Nothing here yet.') =>
   `<div class="w"><table>
-    <tr>${headers.map(x => `<th>${x}</th>`).join('')}</tr>
+    <tr>${headers.map(x => `<th scope="col">${x}</th>`).join('')}</tr>
     ${rows.length
       ? rows.map(row =>
           `<tr>${row.map(cell => `<td>${cell ?? ''}</td>`).join('')}</tr>`
@@ -93,11 +97,37 @@ const opt = (items, selected) =>
     `<option ${x === selected ? 'selected' : ''}>${E(x)}</option>`
   ).join('');
 
+/* Grouped vehicle-type options (Mini, Pickup, Trucks, Containers, ...) */
+const catOptions = selected => {
+  const groups = [];
+
+  CAT_ROWS.forEach(row => {
+    const name = row.group || 'Other';
+    let group = groups.find(g => g.name === name);
+
+    if (!group) {
+      group = { name, rows: [] };
+      groups.push(group);
+    }
+
+    group.rows.push(row);
+  });
+
+  return groups.map(g =>
+    `<optgroup label="${E(g.name)}">${g.rows.map(r =>
+      `<option value="${E(r.name)}" ${r.name === selected ? 'selected' : ''}>${
+        E(r.name)}${r.capacity ? ' (' + E(r.capacity) + ')' : ''}</option>`
+    ).join('')}</optgroup>`
+  ).join('');
+};
+
+const minTripKm = () => Number((D.company || {}).min_trip_km) || 50;
+
 const inp = (key, label, type = 'text', extra = '') =>
   `<label>${label}<input name="${key}" type="${type}" ${extra}></label>`;
 
 const btn = (label, name, args, css = '') =>
-  `<button class="b ${css}" onclick="act('${name}',${args})">${label}</button>`;
+  `<button type="button" class="b ${css}" onclick="act('${name}',${args})">${label}</button>`;
 
 const cnt = (items, fn) =>
   items.reduce((out, item) => {
@@ -145,9 +175,7 @@ function loadScript(src) {
 
 async function initializeSupabase() {
   if (!window.supabase) {
-    await loadScript(
-      'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4'
-    );
+    await loadScript('assets/vendor/supabase.js');
   }
 
   if (!window.CRM_CONFIG) {
@@ -177,6 +205,38 @@ async function initializeSupabase() {
   return sb;
 }
 
+const HOME = {
+  admin: 'index.html',
+  manager: 'manager.html',
+  team_lead: 'teamlead.html',
+  tele_caller: 'telecaller.html',
+  intern: 'telecaller.html',
+  ops: 'admin.html',
+  client: 'client.html',
+  partner: 'partner.html'
+};
+
+const ROLE_LABEL = {
+  admin: 'Admin', manager: 'Manager', team_lead: 'Team Lead',
+  tele_caller: 'Tele Caller', intern: 'Intern', ops: 'Operations',
+  client: 'Client', partner: 'Fleet Partner'
+};
+
+const PAGE_ROLES = {
+  'Client': ['client'],
+  'Fleet Partner': ['partner'],
+  'Admin': ['admin'],
+  'Operations': ['ops'],
+  'Admin / Operations': ['admin', 'ops'],
+  'Manager': ['manager'],
+  'Team Lead': ['team_lead'],
+  'Tele Caller': ['tele_caller', 'intern'],
+  'Billing Desk': ['admin', 'manager', 'ops']
+};
+
+const STAFF_ROLES = ['admin', 'manager', 'team_lead', 'tele_caller', 'intern'];
+const BILLING_ROLES = ['admin', 'manager', 'ops'];
+
 async function authenticate(expectedRole) {
   const { data, error } = await sb.auth.getUser();
 
@@ -187,40 +247,32 @@ async function authenticate(expectedRole) {
 
   CURRENT_USER = data.user;
 
-  const { data: profile, error: profileError } = await sb
-    .from('profiles')
-    .select('id,email,name,role,phone,active,company')
-    .eq('id', CURRENT_USER.id)
-    .single();
+  const FULL = 'id,email,name,role,phone,active,company,reports_to,gstin,billing_address,state,target';
+  const BASE = 'id,email,name,role,phone,active,company';
+
+  let { data: profile, error: profileError } = await sb
+    .from('profiles').select(FULL).eq('id', CURRENT_USER.id).single();
+
+  if (profileError) {
+    // Database not yet migrated to the newest columns: fall back
+    ({ data: profile, error: profileError } = await sb
+      .from('profiles').select(BASE).eq('id', CURRENT_USER.id).single());
+  }
 
   if (profileError || !profile || !profile.active) {
     await sb.auth.signOut();
     location.replace('index.html');
-
-    throw new Error(
-      'Your CRM profile is unavailable or inactive.'
-    );
+    throw new Error('Your CRM profile is unavailable or inactive.');
   }
 
   CURRENT_PROFILE = profile;
 
-  const roles = {
-    'Client': ['client'],
-    'Fleet Partner': ['partner'],
-    'Admin': ['admin'],
-    'Operations': ['ops'],
-    'Admin / Operations': ['admin', 'ops']
-  };
-
-  const allowed = roles[expectedRole] || [];
+  const allowed = PAGE_ROLES[expectedRole] || [];
 
   if (!allowed.includes(profile.role)) {
-    await sb.auth.signOut();
-    location.replace('index.html');
-
-    throw new Error(
-      'Your account cannot access this dashboard.'
-    );
+    // Send people to their own dashboard instead of signing them out
+    location.replace(HOME[profile.role] || 'index.html');
+    throw new Error('Opening your own dashboard...');
   }
 
   return profile;
@@ -276,6 +328,7 @@ function normalizeRequest(row, latestLocation) {
     veh: row.vehicle_id,
     km: Number(row.km || 0),
     pod_path: row.pod_path,
+    created: String(row.created_at || '').slice(0, 10),
     loc: latestLocation || null
   };
 }
@@ -349,11 +402,17 @@ function normalizeInvoice(row) {
     ref: row.request_id
       ? 'Request #' + row.request_id
       : 'Subscription #' + (row.subscription_id || row.id),
+    inv_no: row.invoice_number || row.invoice_no || '',
+    request_id: row.request_id || null,
+    subscription_id: row.subscription_id || null,
+    issued: String(row.issued_at || row.created_at || '').slice(0, 10),
+    due: row.due_date || '',
+    balance_due: row.balance_due == null ? null : Number(row.balance_due),
     type: row.type,
-    amt: Number(row.amount || 0),
+    amt: Number(row.subtotal ?? row.amount ?? 0),
     gst: Number(row.gst_amount || 0),
     total: Number(row.total || 0),
-    st: row.status
+    st: row.payment_status || row.status
   };
 }
 
@@ -412,13 +471,23 @@ async function loadReferenceData() {
     )
   ]);
 
-  CATS = categories.map(x => x.name);
+  const live = categories.filter(x => x.active !== false);
+
+  CAT_ROWS = live.map(x => ({
+    name: x.name,
+    code: x.code || '',
+    group: x.group_name || '',
+    capacity: x.capacity || '',
+    body: x.body_type || '',
+    rate: Number(x.rate_per_km || 0),
+    min: x.min_freight == null ? null : Number(x.min_freight)
+  }));
+
+  CAT_LEGACY = categories.filter(x => x.active === false).map(x => x.name);
+  CATS = CAT_ROWS.map(x => x.name);
 
   RATES = Object.fromEntries(
-    categories.map(x => [
-      x.name,
-      Number(x.rate_per_km || 0)
-    ])
+    CAT_ROWS.map(x => [x.name, x.rate])
   );
 
   PLANS = plans.map(x => ({
@@ -430,8 +499,6 @@ async function loadReferenceData() {
 }
 
 async function loadDashboardData() {
-  if (REFRESHING) return;
-
   REFRESHING = true;
 
   try {
@@ -544,7 +611,7 @@ async function loadDashboardData() {
 
     /* ADMIN AND OPERATIONS DATA */
 
-    } else if (role === 'admin' || role === 'ops') {
+    } else if (['admin', 'ops', 'manager'].includes(role)) {
       [
         requests,
         vehicles,
@@ -602,9 +669,15 @@ async function loadDashboardData() {
         )
       ]);
 
-      const { data: profiles, error: profilesError } =
+      let { data: profiles, error: profilesError } =
         await sb.from('profiles')
-          .select('id,email,name,company');
+          .select('id,email,name,company,role,active,reports_to,gstin,billing_address,state');
+
+      if (profilesError) {
+        ({ data: profiles, error: profilesError } =
+          await sb.from('profiles')
+            .select('id,email,name,company,role,active'));
+      }
 
       if (profilesError) {
         console.warn(
@@ -613,7 +686,9 @@ async function loadDashboardData() {
         );
 
         PROFILE_BY_ID = new Map();
+        D.profiles = [];
       } else {
+        D.profiles = profiles || [];
         PROFILE_BY_ID = new Map(
           (profiles || []).map(profile => [
             profile.id,
@@ -625,7 +700,11 @@ async function loadDashboardData() {
 
     /* REQUEST LOCATION DATA */
 
-    const requestIds = requests.map(r => r.id);
+    // Only trips currently in transit need GPS points; loading every point
+    // ever recorded does not scale.
+    const requestIds = requests
+      .filter(r => r.status === 'In Transit')
+      .map(r => r.id);
 
     if (requestIds.length) {
       locations = await getRows(
@@ -634,6 +713,7 @@ async function loadDashboardData() {
           .select('*')
           .in('request_id', requestIds)
           .order('recorded_at', { ascending: false })
+          .limit(2000)
       );
     }
 
@@ -673,70 +753,116 @@ async function loadDashboardData() {
     D.rentals = rentals;
     D.locations = locations;
 
-    NEXT_ID = Math.max(
-      1,
-      ...D.req.map(x => Number(x.id) + 1),
-      ...D.veh.map(x => Number(x.id) + 1),
-      ...D.sub.map(x => Number(x.id) + 1)
-    );
+    for (const loader of EXTRA_LOADERS) {
+      await loader();
+    }
+
 
   } finally {
     REFRESHING = false;
   }
 }
 
-async function refreshDashboard() {
-  await loadDashboardData();
+let REFRESH_PROMISE = null;
+let REFRESH_AGAIN = false;
+let PENDING_RENDER = false;
+let RT_TIMER = null;
+
+/* True while the user is typing or has chosen a file, so a background
+   refresh never wipes a half-filled form. */
+function userIsEditing() {
+  const el = document.activeElement;
+
+  if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) &&
+      el.closest && el.closest('#m')) {
+    return true;
+  }
+
+  return [...document.querySelectorAll(
+    '#m input:not([type=hidden]), #m textarea'
+  )].some(f =>
+    f.type === 'file'
+      ? f.files && f.files.length
+      : String(f.value || '').trim() !== ''
+  );
+}
+
+function finishRender(opts) {
+  if (opts && opts.passive && userIsEditing()) {
+    PENDING_RENDER = true;
+    return;
+  }
+
+  PENDING_RENDER = false;
 
   if (typeof window.R === 'function') {
     window.R();
   }
 }
 
+/* Concurrent refresh requests are coalesced, never dropped. */
+function refreshDashboard(opts = {}) {
+  if (REFRESH_PROMISE) {
+    REFRESH_AGAIN = true;
+    return REFRESH_PROMISE.then(() => finishRender(opts));
+  }
+
+  REFRESH_PROMISE = (async () => {
+    try {
+      do {
+        REFRESH_AGAIN = false;
+        await loadDashboardData();
+      } while (REFRESH_AGAIN);
+    } finally {
+      REFRESH_PROMISE = null;
+    }
+  })();
+
+  return REFRESH_PROMISE.then(() => finishRender(opts));
+}
+
+document.addEventListener('focusout', () => {
+  if (!PENDING_RENDER) return;
+
+  setTimeout(() => {
+    if (PENDING_RENDER && !userIsEditing()) {
+      finishRender({});
+    }
+  }, 300);
+});
+
 /* =========================================================
    REALTIME UPDATES
    ========================================================= */
+
+function onRealtimeChange() {
+  clearTimeout(RT_TIMER);
+  RT_TIMER = setTimeout(
+    () => refreshDashboard({ passive: true }).catch(console.error),
+    400
+  );
+}
 
 function subscribeRealtime() {
   if (CHANNEL) {
     sb.removeChannel(CHANNEL);
   }
 
-  CHANNEL = sb
-    .channel('daily-haulage-dashboard-' + CURRENT_USER.id)
+  CHANNEL = sb.channel('daily-haulage-dashboard-' + CURRENT_USER.id);
 
-    .on('postgres_changes', {
+  [
+    'requests', 'vehicles', 'subscriptions', 'trip_locations',
+    'tickets', 'invoices', 'vehicle_documents', 'rental_payments',
+    ...EXTRA_TABLES
+  ].forEach(table => {
+    CHANNEL.on('postgres_changes', {
       event: '*',
       schema: 'public',
-      table: 'requests'
-    }, refreshDashboard)
+      table
+    }, onRealtimeChange);
+  });
 
-    .on('postgres_changes', {
-      event: '*',
-      schema: 'public',
-      table: 'vehicles'
-    }, refreshDashboard)
-
-    .on('postgres_changes', {
-      event: '*',
-      schema: 'public',
-      table: 'subscriptions'
-    }, refreshDashboard)
-
-    .on('postgres_changes', {
-      event: '*',
-      schema: 'public',
-      table: 'trip_locations'
-    }, refreshDashboard)
-
-    /* SUPPORT TICKET REALTIME REFRESH */
-    .on('postgres_changes', {
-      event: '*',
-      schema: 'public',
-      table: 'tickets'
-    }, refreshDashboard)
-
-    .subscribe();
+  CHANNEL.subscribe();
 }
 
 /* =========================================================
@@ -796,6 +922,32 @@ async function signedFileUrl(bucket, path) {
   return data.signedUrl;
 }
 
+async function openPrivateFile(bucket, path) {
+  if (!path) {
+    throw new Error('File is not available.');
+  }
+
+  const url = await signedFileUrl(bucket, path);
+  window.open(url, '_blank', 'noopener');
+
+  return 'File opened.';
+}
+
+H.viewDoc = id => {
+  const doc = fr(D.docs, id);
+  return openPrivateFile('vehicle-docs', doc && doc.file_path);
+};
+
+H.viewProof = id => {
+  const sub = fr(D.sub, id);
+  return openPrivateFile('payment-proofs', sub && sub.shot);
+};
+
+H.viewPod = id => {
+  const req = fr(D.req, id);
+  return openPrivateFile('delivery-docs', req && req.pod_path);
+};
+
 async function signOut() {
   if (CHANNEL) {
     await sb.removeChannel(CHANNEL);
@@ -837,14 +989,6 @@ const trkPanel = () => {
 H.trk = id => {
   TK = String(TK) === String(id) ? null : id;
 };
-
-function img(file, callback) {
-  if (!file) {
-    return toast('Please choose a file.');
-  }
-
-  callback(file);
-}
 
 /* =========================================================
    GLOBAL ACTION HANDLERS
@@ -908,10 +1052,6 @@ window.sub = async (event, name) => {
   return false;
 };
 
-window.reset = () => {
-  toast('Demo reset is disabled. Supabase records are protected.');
-};
-
 /* =========================================================
    PUBLIC DASHBOARD API
    ========================================================= */
@@ -944,6 +1084,56 @@ window.DH = {
 /* =========================================================
    DASHBOARD INITIALIZATION
    ========================================================= */
+
+/* =========================================================
+   PROFILE PAGE (staff dashboards)
+   ========================================================= */
+
+H.changePw = async form => {
+  if (String(form.next || '').length < 8) {
+    throw new Error('New password must be at least 8 characters.');
+  }
+
+  if (form.next !== form.again) {
+    throw new Error('The new passwords do not match.');
+  }
+
+  const { error: checkError } = await sb.auth.signInWithPassword({
+    email: CURRENT_PROFILE.email,
+    password: form.current
+  });
+
+  if (checkError) throw new Error('Current password is incorrect.');
+
+  const { error } = await sb.auth.updateUser({ password: form.next });
+
+  if (error) throw error;
+
+  return 'Password changed.';
+};
+
+function profilePage(profile) {
+  const boss = profile.reports_to
+    ? (D.team || []).find(u => u.id === profile.reports_to)
+    : null;
+
+  return `
+    <div class="c">
+      <b>${E(profile.name || profile.email)}</b>
+      <small>${E(ROLE_LABEL[profile.role] || profile.role)} · ${E(profile.email || '')}</small>
+      ${boss ? `<small>Reports to ${E(boss.name)}</small>` : ''}
+      <button class="b" onclick="DH.signOut()">Sign out</button>
+    </div>
+    <h2>Change password</h2>
+    <div class="c">
+      <form class="fm" onsubmit="return sub(event,'changePw')">
+        ${inp('current', 'Current password', 'password', 'required autocomplete="current-password"')}
+        ${inp('next', 'New password (8+ characters)', 'password', 'required minlength="8" autocomplete="new-password"')}
+        ${inp('again', 'Repeat new password', 'password', 'required minlength="8" autocomplete="new-password"')}
+        <button class="b p">Change password</button>
+      </form>
+    </div>`;
+}
 
 async function App(config) {
   try {
@@ -983,6 +1173,8 @@ async function App(config) {
       $('#m').innerHTML =
         `<h1>${pages[page].t}</h1>` +
         pages[page].v();
+
+      document.dispatchEvent(new Event('dh:render'));
     };
 
     /* SHARED SUPPORT FORM */
@@ -1009,18 +1201,25 @@ async function App(config) {
         ])
       );
 
-    pages.sup = {
-      t: 'Profile and Support',
+    if (config.support === false) {
+      pages.me = {
+        t: 'My Profile',
+        v: () => profilePage(profile)
+      };
+    } else {
+      pages.sup = {
+        t: 'Profile and Support',
 
-      v: () =>
-        `<div class="c">
-          <b>${E(displayName)}</b>
-          <small>${E(profile.role)} account · ${E(profile.email || '')}</small>
-          <button class="b" onclick="DH.signOut()">Sign out</button>
-         </div>
-         <h2>Support</h2>` +
-        support()
-    };
+        v: () =>
+          `<div class="c">
+            <b>${E(displayName)}</b>
+            <small>${E(profile.role)} account · ${E(profile.email || '')}</small>
+            <button class="b" onclick="DH.signOut()">Sign out</button>
+           </div>
+           <h2>Support</h2>` +
+          support()
+      };
+    }
 
     document.title =
       'Daily Haulage · ' + config.role;
@@ -1028,10 +1227,13 @@ async function App(config) {
     $('#who').textContent = displayName;
 
     $('.role').textContent =
-      config.role + ' Dashboard';
+      (config.title || config.role + ' Dashboard');
 
-    $('#mb').onclick = () =>
-      $('#side').classList.toggle('open');
+    $('#mb').setAttribute('aria-expanded', 'false');
+    $('#mb').onclick = () => {
+      const open = $('#side').classList.toggle('open');
+      $('#mb').setAttribute('aria-expanded', String(open));
+    };
 
     window.onhashchange = () => {
       page = location.hash.slice(1);

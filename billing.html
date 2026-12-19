@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daily Haulage | Billing Desk</title>
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+
+<body style="--ac:#9a6b00">
+<header>
+  <button id="mb" aria-label="Menu">☰</button>
+  <img class="logo" src="assets/logo-wide.png" alt="Daily Haulage">
+  <span class="role"></span>
+  <span id="who"></span>
+</header>
+
+<div class="lay">
+  <aside id="side">
+    <div id="nav"></div>
+    <a href="admin.html">Operations dashboard ↗</a>
+    <a href="manager.html">Manager dashboard ↗</a>
+    <a href="index.html" onclick="DH.signOut();return false">← Sign out</a>
+  </aside>
+  <main id="m">Connecting to Daily Haulage CRM...</main>
+</div>
+
+<div id="toast"></div>
+
+<script src="assets/vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script src="assets/core.js"></script>
+<script src="assets/billing.js"></script>
+<script src="assets/rates.js"></script>
+<script>
+/* Billing desk: numbered GST quotations, invoices, payments,
+   client billing details and company settings. */
+App({
+  role: 'Billing Desk',
+  title: 'Billing Desk',
+  support: false,
+  pages: {
+    ...BILL.pages(['ov', 'quotes']),
+    ...RT.pages(['calc', 'rates', 'sheets', 'rental']),
+    ...BILL.pages(['inv', 'cl', 'set'])
+  }
+});
+</script>
+</body>
+</html>
