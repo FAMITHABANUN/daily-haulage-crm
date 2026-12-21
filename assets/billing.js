@@ -375,6 +375,12 @@ const BILL = (() => {
       throw new Error('This request is no longer Under Review. Refresh and check its status.');
     }
 
+    const quoteVehicle = request.cat;
+    const approvedVehicle = CAT_ROWS.find(x => x.name === quoteVehicle);
+    if (!approvedVehicle || !(Number(approvedVehicle.rate) > 0 || Number(approvedVehicle.min) > 0)) {
+      throw new Error('Quotation blocked: this vehicle has no approved rate in the production rate card. Please confirm an approved rate first.');
+    }
+
     await DH.rpc('admin_send_quote', {
       p_id: id,
       p_amount: amount
